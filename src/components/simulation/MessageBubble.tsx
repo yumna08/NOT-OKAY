@@ -1,12 +1,12 @@
 "use client";
 
-import { CheckCircle2, Search } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
   SimulatedMessage,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
 import type { EchoClue } from "@/types/investigation";
+import { ClueIndicator } from "./ClueIndicator";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatEchoTimestamp } from "./format";
 import { SourceInvestigationBox } from "./SourceInvestigationBox";
@@ -73,18 +73,14 @@ export function MessageBubble({
         >
           <p>{message.content}</p>
           {message.investigatable && (
-            <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-violet-200">
-              {investigationSummary?.allCollected ? (
-                <>
-                  <CheckCircle2 className="h-3 w-3 text-emerald-300" />
-                  <span className="text-emerald-200">Evidence collected</span>
-                </>
-              ) : (
-                <>
-                  <Search className="h-3 w-3" />
-                  <span>Inspectable message</span>
-                </>
-              )}
+            <div className="mt-2">
+              <ClueIndicator
+                investigatable={message.investigatable}
+                collectedCount={investigationSummary?.collectedCount ?? 0}
+                totalCount={investigationSummary?.totalSourceClues ?? 0}
+                compact
+                variantLabel="Message"
+              />
             </div>
           )}
         </div>

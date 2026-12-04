@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Heart, MessageCircle, Search } from "lucide-react";
+import { ArrowLeft, Heart, MessageCircle } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
   SimulatedPost,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
 import type { EchoClue } from "@/types/investigation";
+import { ClueIndicator } from "./ClueIndicator";
 import { CommentList } from "./CommentList";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatCount, formatEchoTimestamp } from "./format";
@@ -54,28 +55,18 @@ export function PostDetail({
         </button>
 
         {post.investigatable && (
-          <span
+          <div
             data-echo-source-type="post"
             data-echo-source-id={post.id}
             data-echo-investigatable="true"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-              investigationSummary?.allCollected
-                ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                : "border-violet-500/35 bg-violet-500/15 text-violet-200"
-            }`}
           >
-            {investigationSummary?.allCollected ? (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Clue Collected</span>
-              </>
-            ) : (
-              <>
-                <Search className="h-3.5 w-3.5" />
-                <span>Inspectable Post</span>
-              </>
-            )}
-          </span>
+            <ClueIndicator
+              investigatable={post.investigatable}
+              collectedCount={investigationSummary?.collectedCount ?? 0}
+              totalCount={investigationSummary?.totalSourceClues ?? 0}
+              variantLabel="Post"
+            />
+          </div>
         )}
       </div>
 

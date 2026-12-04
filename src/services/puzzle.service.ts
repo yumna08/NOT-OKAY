@@ -3,7 +3,10 @@ import {
   getServerPuzzleDefinition,
   toPublicPuzzle,
 } from "../lib/scoring/puzzle-registry";
-import { calculatePuzzlePoints } from "../lib/scoring/scoring.service";
+import {
+  calculatePuzzlePoints,
+  calculatePuzzleScoreBreakdown,
+} from "../lib/scoring/scoring.service";
 import type { Database } from "../types/database";
 import type {
   PublicPuzzle,
@@ -27,6 +30,53 @@ export interface PublicPuzzleWithStatus {
   alreadySolved: boolean;
   attemptCount: number;
   usedHintIndices: number[];
+  revealedHints: Record<number, string>;
+  missingClueIds: string[];
+  missingPrerequisitePuzzleIds: string[];
+  explanation?: string;
+}
+
+async function getMissingPrerequisitesForPlayer(
+  def: ReturnType<typeof getServerPuzzleDefinition> & object,
+  supabase: SupabaseClient<Database>,
+  userId: string
+): Promise<{
+  missingClueIds: string[];
+  missingPrerequisitePuzzleIds: string[];
+}> {
+  const [{ data: discoveredRows }, { data: completionRows }] =
+    await Promise.all([
+      supabase
+        .from("discovered_clues")
+        .select("clue_id")
+        .eq("user_id", userId)
+        .eq("mission_id", def.missionId),
+      supabase
+        .from("puzzle_completions")
+        .select("puzzle_id")
+        .eq("user_id", userId)
+        .eq("mission_id", def.missionId),
+    ]);
+
+  const discoveredSet = new Set(
+    ((discoveredRows ?? []) as Array<{ clue_id: string }>).map(
+      (r) => r.clue_id
+    )
+  );
+  const completedSet = new Set(
+    ((completionRows ?? []) as Array<{ puzzle_id: string }>).map(
+      (r) => r.puzzle_id
+    )
+  );
+
+  const missingClueIds = def.requiredClueIds.filter(
+    (cid) => !discoveredSet.has(cid)
+  );
+  const missingPrerequisitePuzzleIds = def.prerequisitePuzzleIds.filter(
+    (pid) => !completedSet.has(pid)
+  );
+
+  return { missingClueIds, missingPrerequisitePuzzleIds };
 }
 
 export async function getPublicPuzzleForPlayer(
@@ -59,7 +109,7 @@ export async function getPublicPuzzleForPlayer(
     };
   }
 
-  const [{ data: completion }, { data: attempts }, { data: hints }] =
+  const [{ data: completion }, { data: attempts }, { data: hints }, prereqs] =
     await Promise.all([
       supabase
         .from("puzzle_completions")
@@ -77,19 +127,33 @@ export async function getPublicPuzzleForPlayer(
         .select("*")
         .eq("user_id", userId)
         .eq("puzzle_id", def.id),
+      getMissingPrerequisitesForPlayer(def, supabase, userId),
     ]);
 
   const hintRows = (hints ?? []) as PuzzleHintRow[];
+  const usedHintIndices = hintRows
+    .map((h) => h.hint_index)
+    .sort((a, b) => a - b);
+  const revealedHints: Record<number, string> = {};
+  for (const idx of usedHintIndices) {
+    const hintText = def.hints[idx];
+    if (typeof hintText === "string") {
+      revealedHints[idx] = hintText;
+    }
+  }
+  const solved = Boolean(completion);
 
   return {
     ok: true,
     data: {
       puzzle: toPublicPuzzle(def),
-      alreadySolved: Boolean(completion),
+      alreadySolved: solved,
       attemptCount: (attempts ?? []).length,
-      usedHintIndices: hintRows
-        .map((h) => h.hint_index)
-        .sort((a, b) => a - b),
+      usedHintIndices,
+      revealedHints,
+      missingClueIds: prereqs.missingClueIds,
+      missingPrerequisitePuzzleIds: prereqs.missingPrerequisitePuzzleIds,
+      ...(solved ? { explanation: def.educationalExplanation } : {}),
     },
   };
 }
@@ -144,7 +208,7 @@ export async function submitPuzzleAnswerForPlayer(
   const priorAttemptCount = (existingAttempts ?? []).length;
 
   if (completionRow) {
-    const { totalScore } = await recalculateScoresAndAchievements(
+    const { missionScore, totalScore } = await recalculateScoresAndAchievements(
       supabase,
       userId,
       def.missionId
@@ -158,14 +222,43 @@ export async function submitPuzzleAnswerForPlayer(
         alreadySolved: true,
         pointsAwarded: 0,
         totalScore,
+        missionScore,
+        scoreBreakdown: calculatePuzzleScoreBreakdown({
+          maxPoints: def.maxPoints,
+          hintsUsedCount: 0,
+          isCorrect: true,
+          alreadySolved: true,
+        }),
+        newlyUnlockedAchievements: [],
         feedback: "Puzzle already solved; points are only awarded once.",
+        explanation: def.educationalExplanation,
         attemptCount: priorAttemptCount,
       },
     };
   }
 
+  const prereqs = await getMissingPrerequisitesForPlayer(def, supabase, userId);
+  if (prereqs.missingClueIds.length > 0) {
+    return {
+      ok: false,
+      code: "REQUIRED_CLUES_MISSING",
+      message: `Discover all required EchoSpace clues first (${prereqs.missingClueIds.length} remaining for this challenge).`,
+      status: 409,
+    };
+  }
+
+  if (prereqs.missingPrerequisitePuzzleIds.length > 0) {
+    return {
+      ok: false,
+      code: "PREREQUISITE_PUZZLES_INCOMPLETE",
+      message: "Complete previous puzzle stages before submitting this lock.",
+      status: 409,
+    };
+  }
+
   const evaluation = def.validateAnswer(answer);
   let pointsAwarded = 0;
+  let hintsCount = 0;
 
   if (evaluation.isCorrect) {
     const { data: hintsUsed } = await supabase
@@ -174,7 +267,7 @@ export async function submitPuzzleAnswerForPlayer(
       .eq("user_id", userId)
       .eq("puzzle_id", def.id);
 
-    const hintsCount = (hintsUsed ?? []).length;
+    hintsCount = (hintsUsed ?? []).length;
     const candidatePoints = calculatePuzzlePoints(def.maxPoints, hintsCount);
 
     const { error: completionInsertErr } = await supabase
@@ -210,11 +303,15 @@ export async function submitPuzzleAnswerForPlayer(
     points_awarded: pointsAwarded,
   });
 
-  const { totalScore } = await recalculateScoresAndAchievements(
-    supabase,
-    userId,
-    def.missionId
-  );
+  const { missionScore, totalScore, newlyUnlockedAchievements } =
+    await recalculateScoresAndAchievements(supabase, userId, def.missionId);
+
+  const scoreBreakdown = calculatePuzzleScoreBreakdown({
+    maxPoints: def.maxPoints,
+    hintsUsedCount: hintsCount,
+    isCorrect: evaluation.isCorrect,
+    alreadySolved: false,
+  });
 
   return {
     ok: true,
@@ -225,7 +322,13 @@ export async function submitPuzzleAnswerForPlayer(
       alreadySolved: false,
       pointsAwarded,
       totalScore,
+      missionScore,
+      scoreBreakdown,
+      newlyUnlockedAchievements,
       feedback: evaluation.feedback,
+      ...(evaluation.isCorrect
+        ? { explanation: def.educationalExplanation }
+        : {}),
       attemptCount: priorAttemptCount + 1,
     },
   };

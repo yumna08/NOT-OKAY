@@ -1,11 +1,13 @@
 "use client";
 
-import { CheckCircle2, Heart, MessageCircle, Search } from "lucide-react";
+import { useState } from "react";
+import { Heart, MessageCircle } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
   SimulatedPost,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
+import { ClueIndicator } from "./ClueIndicator";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatCount, formatEchoTimestamp } from "./format";
 
@@ -26,6 +28,7 @@ export function PostCard({
   onOpenProfile,
   onOpenPost,
 }: PostCardProps) {
+  const [liked, setLiked] = useState(false);
   const firstComment = post.comments[0];
   const firstCommentAuthor = firstComment
     ? profileMap.get(firstComment.authorId)
@@ -80,32 +83,11 @@ export function PostCard({
           </div>
         </div>
 
-        {post.investigatable && (
-          <span
-            title={
-              investigationSummary?.allCollected
-                ? "All clues from this post have been collected"
-                : "Open this post to investigate available clue leads"
-            }
-            className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
-              investigationSummary?.allCollected
-                ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                : "border-violet-500/35 bg-violet-500/15 text-violet-200"
-            }`}
-          >
-            {investigationSummary?.allCollected ? (
-              <>
-                <CheckCircle2 className="h-3 w-3" />
-                <span>Collected</span>
-              </>
-            ) : (
-              <>
-                <Search className="h-3 w-3" />
-                <span>Inspectable</span>
-              </>
-            )}
-          </span>
-        )}
+        <ClueIndicator
+          investigatable={post.investigatable}
+          collectedCount={investigationSummary?.collectedCount ?? 0}
+          totalCount={investigationSummary?.totalSourceClues ?? 0}
+        />
       </div>
 
       <button
@@ -132,10 +114,21 @@ export function PostCard({
 
       <div className="mt-3.5 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-400">
         <div className="flex items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 text-slate-300">
-            <Heart className="h-4 w-4 text-rose-400/80" />
-            <span>{formatCount(post.likesCount)}</span>
-          </span>
+          <button
+            type="button"
+            aria-pressed={liked}
+            onClick={() => setLiked((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+              liked ? "text-rose-300" : "text-slate-300"
+            }`}
+          >
+            <Heart
+              className={`h-4 w-4 ${
+                liked ? "fill-rose-400 text-rose-400" : "text-rose-400/80"
+              }`}
+            />
+            <span>{formatCount(post.likesCount + (liked ? 1 : 0))}</span>
+          </button>
           <button
             type="button"
             onClick={() => onOpenPost(post.id)}
