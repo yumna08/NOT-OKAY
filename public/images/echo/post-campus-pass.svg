@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Fictional campus pass illustration">
+  <rect width="640" height="360" rx="16" fill="#0f172a"/>
+  <rect x="140" y="50" width="360" height="260" rx="14" fill="#f8fafc" stroke="#38bdf8" stroke-width="4"/>
+  <rect x="140" y="50" width="360" height="52" rx="14" fill="#0284c7"/>
+  <text x="165" y="83" fill="#ffffff" font-family="sans-serif" font-size="18" font-weight="bold">CEDARBROOK UNIVERSITY PASS</text>
+  <rect x="168" y="126" width="88" height="106" rx="8" fill="#cbd5e1"/>
+  <circle cx="212" cy="162" r="20" fill="#64748b"/>
+  <path d="M180 222c4-18 18-24 32-24s28 6 32 24" fill="#64748b"/>
+  <text x="278" y="148" fill="#0f172a" font-family="sans-serif" font-size="16" font-weight="bold">Nora Kline</text>
+  <text x="278" y="176" fill="#334155" font-family="monospace" font-size="14">ID: CB-9041-X (FICTIONAL)</text>
+  <text x="278" y="204" fill="#334155" font-family="sans-serif" font-size="13">Maplehall Dorm - Gate B</text>
+  <rect x="278" y="222" width="196" height="58" rx="6" fill="#e2e8f0"/>
+  <text x="292" y="256" fill="#475569" font-family="monospace" font-size="13">[FICTIONAL BARCODE 00-491]</text>
+</svg>
