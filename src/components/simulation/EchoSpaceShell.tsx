@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, Info, Shield, X } from "lucide-react";
 import { useInvestigation } from "@/features/echo/hooks/useInvestigation";
@@ -10,19 +10,34 @@ import type {
   SimulatedNotification,
 } from "@/features/echo/types/echo.types";
 import type { DiscoveredClue } from "@/types/investigation";
-import { ConversationList } from "./ConversationList";
-import { ConversationView } from "./ConversationView";
+import { EchoLearningAssistant } from "../ai/EchoLearningAssistant";
 import { EchoRightPanel } from "./EchoRightPanel";
 import { EchoSidebar } from "./EchoSidebar";
-import { EchoTopbar } from "./EchoTopbar";
+import { EchoTopbar, type MissionAccessSummary } from "./EchoTopbar";
 import { ExploreView } from "./ExploreView";
 import { InvestigationPanel } from "./InvestigationPanel";
-import { NotificationList } from "./NotificationList";
+import { MessageConversation } from "./MessageConversation";
+import { NotificationPanel } from "./NotificationPanel";
 import { PostDetail } from "./PostDetail";
 import { SocialFeed } from "./SocialFeed";
 import { UserProfile } from "./UserProfile";
 import { deriveMissionTrendingTopics } from "./format";
 import type { EchoNavigationState, EchoSection } from "./types";
+
+interface ApiMissionOverview {
+  id: string;
+  status: string;
+  accessible: boolean;
+  unlockRequirement: string | null;
+  puzzleIds: string[];
+}
+
+interface MissionsOverviewResponse {
+  data?: {
+    authenticated?: boolean;
+    missions?: ApiMissionOverview[];
+  };
+}
 
 interface EchoSpaceShellProps {
   mission: PublicEchoMission;
@@ -111,6 +126,42 @@ export function EchoSpaceShell({
   const [mobileThreadOpen, setMobileThreadOpen] = useState(
     Boolean(initialConversationId)
   );
+  const [backendAccess, setBackendAccess] = useState<{
+    authenticated: boolean | null;
+    missions: ApiMissionOverview[];
+  }>({ authenticated: null, missions: [] });
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetch("/api/missions", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as MissionsOverviewResponse;
+      })
+      .then((payload) => {
+        if (cancelled || !payload?.data) return;
+        setBackendAccess({
+          authenticated:
+            typeof payload.data.authenticated === "boolean"
+              ? payload.data.authenticated
+              : null,
+          missions: Array.isArray(payload.data.missions)
+            ? payload.data.missions
+            : [],
+        });
+      })
+      .catch(() => {
+        // Non-blocking: local simulation continues cleanly even if backend overview is unreachable.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mission.id]);
 
   const [nav, setNav] = useState<EchoNavigationState>(() => ({
     section: initialSection,
@@ -244,8 +295,22 @@ export function EchoSpaceShell({
   const activeProfile =
     (nav.profileId ? profileMap.get(nav.profileId) : undefined) ?? focalProfile;
   const activePost = nav.postId ? postMap.get(nav.postId) : undefined;
-  const activeConversation =
-    mission.conversations.find((c) => c.id === nav.conversationId) ?? null;
+
+  const missionAccessMap = useMemo(() => {
+    const map = new Map<string, MissionAccessSummary>();
+    for (const item of backendAccess.missions) {
+      map.set(item.id, {
+        accessible: item.accessible,
+        unlockRequirement: item.unlockRequirement,
+      });
+    }
+    return map;
+  }, [backendAccess.missions]);
+
+  const activeMissionMeta = useMemo(
+    () => backendAccess.missions.find((item) => item.id === mission.id) ?? null,
+    [backendAccess.missions, mission.id]
+  );
 
   const backFromPostLabel =
     nav.previousSection === "profile"
@@ -282,6 +347,8 @@ export function EchoSpaceShell({
             focalProfile={focalProfile}
             searchQuery={searchQuery}
             unreadNotifications={mission.notifications.length}
+            authenticated={backendAccess.authenticated}
+            missionAccessMap={missionAccessMap}
             onSearchChange={(val) => {
               setSearchQuery(val);
               if (nav.section !== "feed" && val.trim().length > 0) {
@@ -344,6 +411,24 @@ export function EchoSpaceShell({
                       <li key={obj}>• {obj}</li>
                     ))}
                   </ul>
+                </details>
+
+                <details className="rounded-2xl border border-sky-500/30 bg-slate-900/75 p-4">
+                  <summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-white">
+                    <span className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-sky-400" />
+                      AI Learning Assistant
+                    </span>
+                    <span className="text-xs font-normal text-sky-300">
+                      Open Tutor
+                    </span>
+                  </summary>
+                  <div className="mt-3">
+                    <EchoLearningAssistant
+                      missionId={mission.id}
+                      missionTitle={mission.title}
+                    />
+                  </div>
                 </details>
               </div>
 
@@ -438,65 +523,28 @@ export function EchoSpaceShell({
               )}
 
               {nav.section === "messages" && (
-                <section
-                  aria-labelledby="messages-heading"
-                  className="space-y-4"
-                >
-                  <div>
-                    <h2
-                      id="messages-heading"
-                      className="text-lg font-semibold text-white"
-                    >
-                      Direct Messages
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Fictional archived message threads for{" "}
-                      <span className="text-slate-200">{mission.title}</span>
-                    </p>
-                  </div>
-
-                  <div className="grid gap-4 md:grid-cols-12">
-                    <div
-                      className={`md:col-span-5 ${
-                        mobileThreadOpen ? "hidden md:block" : "block"
-                      }`}
-                    >
-                      <ConversationList
-                        conversations={mission.conversations}
-                        selectedConversationId={nav.conversationId}
-                        focalProfileId={focalProfileId}
-                        profileMap={profileMap}
-                        onSelectConversation={handleSelectConversation}
-                      />
-                    </div>
-
-                    <div
-                      className={`md:col-span-7 ${
-                        mobileThreadOpen ? "block" : "hidden md:block"
-                      }`}
-                    >
-                      <ConversationView
-                        conversation={activeConversation}
-                        focalProfileId={focalProfileId}
-                        profileMap={profileMap}
-                        collectingClueId={collectingClueId}
-                        getMessageSummary={(messageId) =>
-                          getSourceSummary("message", messageId)
-                        }
-                        onCollectClue={collectSourceClue}
-                        onOpenDashboard={() =>
-                          handleSelectSection("investigation")
-                        }
-                        onBackToList={() => setMobileThreadOpen(false)}
-                        onOpenProfile={handleOpenProfile}
-                      />
-                    </div>
-                  </div>
-                </section>
+                <MessageConversation
+                  missionId={mission.id}
+                  missionTitle={mission.title}
+                  conversations={mission.conversations}
+                  selectedConversationId={nav.conversationId}
+                  focalProfileId={focalProfileId}
+                  profileMap={profileMap}
+                  mobileThreadOpen={mobileThreadOpen}
+                  collectingClueId={collectingClueId}
+                  getMessageSummary={(messageId) =>
+                    getSourceSummary("message", messageId)
+                  }
+                  onSelectConversation={handleSelectConversation}
+                  onBackToList={() => setMobileThreadOpen(false)}
+                  onOpenProfile={handleOpenProfile}
+                  onCollectClue={collectSourceClue}
+                  onOpenDashboard={() => handleSelectSection("investigation")}
+                />
               )}
 
               {nav.section === "notifications" && (
-                <NotificationList
+                <NotificationPanel
                   notifications={mission.notifications}
                   profileMap={profileMap}
                   onOpenTarget={handleNotificationTarget}
@@ -508,6 +556,9 @@ export function EchoSpaceShell({
                   mission={mission}
                   progress={progress}
                   sourceLabelMap={sourceLabelMap}
+                  puzzleIds={activeMissionMeta?.puzzleIds}
+                  isAuthenticated={backendAccess.authenticated}
+                  accessStatus={activeMissionMeta?.status ?? null}
                   onReturnToFeed={() => handleSelectSection("feed")}
                   onInspectClueSource={handleInspectClueSource}
                   onResetProgress={resetProgress}

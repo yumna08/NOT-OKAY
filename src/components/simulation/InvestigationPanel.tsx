@@ -1,8 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import {
+  ArrowRight,
   CheckCircle2,
   Compass,
+  Info,
   Radar,
   RotateCcw,
   ShieldCheck,
@@ -18,6 +21,9 @@ interface InvestigationPanelProps {
   mission: PublicEchoMission;
   progress: InvestigationProgress;
   sourceLabelMap: ReadonlyMap<string, string>;
+  puzzleIds?: readonly string[];
+  isAuthenticated?: boolean | null;
+  accessStatus?: string | null;
   onReturnToFeed: () => void;
   onInspectClueSource: (clue: DiscoveredClue) => void;
   onResetProgress: () => void;
@@ -27,6 +33,9 @@ export function InvestigationPanel({
   mission,
   progress,
   sourceLabelMap,
+  puzzleIds = [],
+  isAuthenticated = null,
+  accessStatus = null,
   onReturnToFeed,
   onInspectClueSource,
   onResetProgress,
@@ -110,6 +119,21 @@ export function InvestigationPanel({
               style={{ width: `${progress.completionPercentage}%` }}
             />
           </div>
+          {!isComplete && progress.discoveredCount > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span>
+                You already have partial evidence ({progress.discoveredCount}/
+                {progress.totalClues}) to begin early challenges.
+              </span>
+              <Link
+                href={`/play/${mission.id}/puzzles`}
+                className="inline-flex items-center gap-1 rounded-lg border border-violet-500/40 bg-violet-500/15 px-3 py-1.5 font-medium text-violet-200 transition-colors hover:bg-violet-500/25"
+              >
+                <span>Open CTRL+HER Puzzles</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          )}
         </div>
       </div>
 
@@ -133,14 +157,37 @@ export function InvestigationPanel({
                   for <strong>{mission.title}</strong>. Your evidence locker is
                   ready for the next puzzle stage in CTRL+HER.
                 </p>
+                {puzzleIds.length > 0 && (
+                  <p className="mt-1.5 text-xs text-emerald-200/80">
+                    Linked puzzle modules:{" "}
+                    <span className="font-mono text-emerald-100">
+                      {puzzleIds.join(", ")}
+                    </span>
+                    {accessStatus ? ` · Status: ${accessStatus}` : ""}
+                  </p>
+                )}
               </div>
             </div>
 
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600/20 px-4 py-2 text-xs font-semibold text-emerald-200">
-              <CheckCircle2 className="h-4 w-4" />
-              Ready for CTRL+HER Puzzles
-            </span>
+            <Link
+              href={`/play/${mission.id}/puzzles`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+            >
+              <span>Continue to CTRL+HER Puzzle</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
+
+          {isAuthenticated === false && (
+            <p className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-400/20 bg-slate-950/50 px-3 py-2 text-xs text-slate-300">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" />
+              <span>
+                Playing in Guest Mode — clues are saved in this browser. Sign
+                in anytime if you want server-synced progression and puzzle
+                scoring.
+              </span>
+            </p>
+          )}
         </div>
       )}
 

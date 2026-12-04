@@ -1,13 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import {
   ArrowLeft,
   BadgeCheck,
   Calendar,
-  Lock,
-  Search,
+  GitCompare,
   ShieldAlert,
   ShieldCheck,
+  UserCheck,
+  UserPlus,
 } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
@@ -15,9 +17,11 @@ import type {
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
 import type { EchoClue } from "@/types/investigation";
+import { ClueIndicator } from "./ClueIndicator";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatCount, formatEchoDate } from "./format";
 import { PostCard } from "./PostCard";
+import { PrivacySettings } from "./PrivacySettings";
 import { SourceInvestigationBox } from "./SourceInvestigationBox";
 
 interface UserProfileProps {
@@ -57,12 +61,6 @@ const ACCOUNT_STATUS_STYLES: Record<
   },
 };
 
-const PRIVACY_RISK_STYLES = {
-  safe: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  warning: "border-amber-500/30 bg-amber-500/10 text-amber-200",
-  exposed: "border-rose-500/35 bg-rose-500/15 text-rose-200",
-} as const;
-
 export function UserProfile({
   profile,
   allProfiles,
@@ -78,6 +76,24 @@ export function UserProfile({
   onOpenPost,
 }: UserProfileProps) {
   const statusMeta = ACCOUNT_STATUS_STYLES[profile.accountStatus];
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareWithId, setCompareWithId] = useState<string | null>(null);
+  const [followedIds, setFollowedIds] = useState<string[]>([]);
+
+  const otherProfiles = allProfiles.filter((p) => p.id !== profile.id);
+  const compareTarget =
+    otherProfiles.find((p) => p.id === compareWithId) ??
+    otherProfiles[0] ??
+    null;
+
+  const isFollowing = followedIds.includes(profile.id);
+  const toggleFollow = () => {
+    setFollowedIds((prev) =>
+      prev.includes(profile.id)
+        ? prev.filter((id) => id !== profile.id)
+        : [...prev, profile.id]
+    );
+  };
 
   return (
     <section aria-labelledby="profile-heading" className="space-y-4">
@@ -134,12 +150,12 @@ export function UserProfile({
             />
 
             <div className="flex flex-wrap items-center gap-2 pt-2">
-              {profile.investigatable && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/15 px-2.5 py-1 text-xs font-medium text-violet-200">
-                  <Search className="h-3.5 w-3.5" />
-                  <span>Inspectable Profile</span>
-                </span>
-              )}
+              <ClueIndicator
+                investigatable={profile.investigatable}
+                collectedCount={investigationSummary?.collectedCount ?? 0}
+                totalCount={investigationSummary?.totalSourceClues ?? 0}
+                variantLabel="Profile"
+              />
               <span
                 className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${statusMeta.className}`}
               >
@@ -150,6 +166,45 @@ export function UserProfile({
                 )}
                 <span>{statusMeta.label}</span>
               </span>
+
+              <button
+                type="button"
+                aria-pressed={isFollowing}
+                onClick={toggleFollow}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                  isFollowing
+                    ? "border-violet-500/45 bg-violet-600/25 text-violet-100"
+                    : "border-slate-700 bg-slate-950/80 text-slate-200 hover:border-violet-500/40"
+                }`}
+              >
+                {isFollowing ? (
+                  <>
+                    <UserCheck className="h-3.5 w-3.5" />
+                    <span>Following</span>
+                  </>
+                ) : (
+                  <>
+                    <UserPlus className="h-3.5 w-3.5" />
+                    <span>Follow</span>
+                  </>
+                )}
+              </button>
+
+              {otherProfiles.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={compareOpen}
+                  onClick={() => setCompareOpen((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                    compareOpen
+                      ? "border-blue-500/50 bg-blue-500/20 text-blue-100"
+                      : "border-slate-700 bg-slate-950/80 text-slate-200 hover:border-blue-500/40"
+                  }`}
+                >
+                  <GitCompare className="h-3.5 w-3.5" />
+                  <span>{compareOpen ? "Hide Compare" : "Compare Accounts"}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -182,7 +237,7 @@ export function UserProfile({
             <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-300">
               <span>
                 <strong className="font-semibold text-white">
-                  {formatCount(profile.followerCount)}
+                  {formatCount(profile.followerCount + (isFollowing ? 1 : 0))}
                 </strong>{" "}
                 <span className="text-slate-400">Followers</span>
               </span>
@@ -216,49 +271,101 @@ export function UserProfile({
         </div>
       </article>
 
-      {profile.privacySettings && profile.privacySettings.length > 0 && (
+      {compareOpen && compareTarget && (
         <section
-          aria-labelledby="privacy-settings-heading"
-          className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5"
+          aria-labelledby="profile-compare-heading"
+          className="rounded-2xl border border-blue-500/35 bg-slate-900/85 p-5"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3
-              id="privacy-settings-heading"
+              id="profile-compare-heading"
               className="flex items-center gap-2 text-sm font-semibold text-white"
             >
-              <Lock className="h-4 w-4 text-violet-400" />
-              Account Privacy Snapshot
+              <GitCompare className="h-4 w-4 text-blue-400" />
+              Side-by-Side Account Comparison
             </h3>
-            <span className="text-xs text-slate-400">
-              Simulated account configuration
-            </span>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <span>Compare with:</span>
+              <select
+                value={compareTarget.id}
+                onChange={(e) => setCompareWithId(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white focus:border-violet-500 focus:outline-none"
+              >
+                {otherProfiles.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    @{candidate.username} ({candidate.displayName})
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
-          <ul className="mt-3 divide-y divide-slate-800/80">
-            {profile.privacySettings.map((setting) => (
-              <li
-                key={setting.id}
-                data-echo-privacy-id={setting.id}
-                data-echo-investigatable={String(setting.investigatable)}
-                className="flex flex-col justify-between gap-2 py-3 first:pt-1 last:pb-0 sm:flex-row sm:items-center"
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {[profile, compareTarget].map((acct) => (
+              <div
+                key={acct.id}
+                className="rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs"
               >
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-100">
-                    {setting.label}
-                  </p>
-                  <p className="mt-0.5 text-xs text-slate-300">
-                    Current: {setting.currentValue}
-                  </p>
+                <div className="flex items-center gap-2.5">
+                  <EchoAvatar
+                    src={acct.avatar}
+                    alt={acct.displayName}
+                    size="sm"
+                    verificationStatus={acct.verificationStatus}
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-white">
+                      {acct.displayName}
+                    </p>
+                    <p className="truncate font-mono text-violet-300">
+                      @{acct.username}
+                    </p>
+                  </div>
                 </div>
-                <span
-                  className={`inline-flex shrink-0 self-start rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize sm:self-center ${PRIVACY_RISK_STYLES[setting.riskLevel]}`}
-                >
-                  {setting.riskLevel}
-                </span>
-              </li>
+                <dl className="mt-3 space-y-1.5 text-slate-300">
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">Verification</dt>
+                    <dd className="capitalize font-medium text-white">
+                      {acct.verificationStatus}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">Account Status</dt>
+                    <dd className="font-medium text-white">
+                      {ACCOUNT_STATUS_STYLES[acct.accountStatus].label}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">Joined</dt>
+                    <dd className="font-medium text-white">
+                      {formatEchoDate(acct.joinedDate)}
+                    </dd>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <dt className="text-slate-400">Followers / Following</dt>
+                    <dd className="font-medium text-white">
+                      {formatCount(acct.followerCount)} /{" "}
+                      {formatCount(acct.followingCount)}
+                    </dd>
+                  </div>
+                </dl>
+                <p className="mt-2.5 border-t border-slate-800 pt-2 text-[11px] leading-relaxed text-slate-300">
+                  {acct.bio}
+                </p>
+              </div>
             ))}
-          </ul>
+          </div>
         </section>
+      )}
+
+      {profile.privacySettings && profile.privacySettings.length > 0 && (
+        <PrivacySettings
+          missionId={profile.missionId}
+          profileId={profile.id}
+          profileUsername={profile.username}
+          settings={profile.privacySettings}
+        />
       )}
 
       <div className="space-y-3">

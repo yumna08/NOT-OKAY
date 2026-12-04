@@ -1,13 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { Bell, Menu, Radar, Search, X } from "lucide-react";
+import { Bell, Lock, Menu, Radar, Search, UserCheck, X } from "lucide-react";
 import type {
   MissionNavSummary,
   PublicEchoMission,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
+import { ProgressionDrawerButton } from "../progression/ProgressionModal";
 import { EchoAvatar } from "./EchoAvatar";
+
+export interface MissionAccessSummary {
+  accessible: boolean;
+  unlockRequirement: string | null;
+}
 
 interface EchoTopbarProps {
   mission: PublicEchoMission;
@@ -15,6 +21,8 @@ interface EchoTopbarProps {
   focalProfile: SimulatedProfile | undefined;
   searchQuery: string;
   unreadNotifications: number;
+  authenticated?: boolean | null;
+  missionAccessMap?: ReadonlyMap<string, MissionAccessSummary>;
   onSearchChange: (value: string) => void;
   onOpenMobileMenu: () => void;
   onOpenNotifications: () => void;
@@ -27,6 +35,8 @@ export function EchoTopbar({
   focalProfile,
   searchQuery,
   unreadNotifications,
+  authenticated = null,
+  missionAccessMap,
   onSearchChange,
   onOpenMobileMenu,
   onOpenNotifications,
@@ -87,24 +97,52 @@ export function EchoTopbar({
         </div>
 
         <div className="order-2 flex items-center gap-2 md:order-3">
+          <ProgressionDrawerButton activeMissionId={mission.id} label="Progress" />
+
+          {authenticated !== null && (
+            <span
+              title={
+                authenticated
+                  ? "Signed-in account: investigation progress syncs with backend"
+                  : "Guest simulation mode: progress saved locally in browser"
+              }
+              className={`hidden items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium lg:inline-flex ${
+                authenticated
+                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                  : "border-slate-700 bg-slate-900/90 text-slate-300"
+              }`}
+            >
+              <UserCheck className="h-3 w-3" />
+              {authenticated ? "Account Synced" : "Guest · Local"}
+            </span>
+          )}
+
           <nav
             aria-label="Switch simulation mission"
             className="hidden items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 p-1 sm:flex"
           >
             {missionSummaries.map((item, idx) => {
               const active = item.id === mission.id;
+              const accessInfo = missionAccessMap?.get(item.id);
+              const isLocked = accessInfo ? !accessInfo.accessible : false;
+              const linkTitle = isLocked && accessInfo?.unlockRequirement
+                ? `${item.title} (${accessInfo.unlockRequirement})`
+                : item.title;
               return (
                 <Link
                   key={item.id}
                   href={`/play/${item.id}/simulation`}
-                  title={item.title}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                  title={linkTitle}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     active
                       ? "bg-violet-600 text-white shadow-xs"
-                      : "text-slate-300 hover:bg-slate-800 hover:text-white"
+                      : isLocked
+                        ? "text-slate-400 hover:bg-slate-800/70 hover:text-slate-200"
+                        : "text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >
-                  M0{idx + 1}
+                  <span>M0{idx + 1}</span>
+                  {isLocked && <Lock className="h-3 w-3 text-amber-400/90" />}
                 </Link>
               );
             })}

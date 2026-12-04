@@ -5,6 +5,7 @@ import type {
   PublicEchoMission,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
+import { EchoLearningAssistant } from "../ai/EchoLearningAssistant";
 import { EchoAvatar } from "./EchoAvatar";
 
 interface EchoRightPanelProps {
@@ -133,6 +134,11 @@ export function EchoRightPanel({
             ))}
           </div>
         </section>
+
+        <EchoLearningAssistant
+          missionId={mission.id}
+          missionTitle={mission.title}
+        />
       </div>
     </aside>
   );
