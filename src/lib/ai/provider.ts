@@ -10,21 +10,21 @@ export interface AiGenerationInput {
 
 export type AiGenerationResult =
   | {
-      ok: true;
-      text: string;
-      provider: AiProviderKind;
-      model: string;
-    }
+    ok: true;
+    text: string;
+    provider: AiProviderKind;
+    model: string;
+  }
   | {
-      ok: false;
-      code:
-        | "AI_NOT_CONFIGURED"
-        | "AI_TIMEOUT"
-        | "AI_PROVIDER_ERROR"
-        | "AI_INVALID_RESPONSE";
-      message: string;
-      status: number;
-    };
+    ok: false;
+    code:
+    | "AI_NOT_CONFIGURED"
+    | "AI_TIMEOUT"
+    | "AI_PROVIDER_ERROR"
+    | "AI_INVALID_RESPONSE";
+    message: string;
+    status: number;
+  };
 
 export interface AiProviderClient {
   generateText: (input: AiGenerationInput) => Promise<AiGenerationResult>;
@@ -78,11 +78,18 @@ export function createAiProvider(
         controller.abort();
       }, config.timeoutMs);
 
+      const requestUrl =
+        config.provider === "openai"
+          ? `${config.baseUrl}/chat/completions`
+          : `${config.baseUrl}/models/${encodeURIComponent(
+            config.model
+          )}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+
       try {
         let response: Response;
 
         if (config.provider === "openai") {
-          response = await fetchImpl(`${config.baseUrl}/chat/completions`, {
+          response = await fetchImpl(requestUrl, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -100,10 +107,7 @@ export function createAiProvider(
             }),
           });
         } else {
-          const url = `${config.baseUrl}/models/${encodeURIComponent(
-            config.model
-          )}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
-          response = await fetchImpl(url, {
+          response = await fetchImpl(requestUrl, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
@@ -128,11 +132,19 @@ export function createAiProvider(
         }
 
         if (!response.ok) {
+          const errorBody = await response.text().catch(() => "");
+          console.error("[AI Provider Error]", {
+            provider: config.provider,
+            url: config.provider === "openai" ? requestUrl : config.baseUrl,
+            model: config.model,
+            status: response.status,
+            body: errorBody,
+          });
           return {
             ok: false,
             code: "AI_PROVIDER_ERROR",
-            message:
-              "AI learning assistance could not respond right now. Please try again in a moment or continue exploring EchoSpace.",
+            message: `AI provider returned ${response.status}: ${errorBody || "Request failed"
+              }`,
             status: 502,
           };
         }
@@ -172,6 +184,12 @@ export function createAiProvider(
           model: config.model,
         };
       } catch (err) {
+        console.error("[AI Fetch Exception]", {
+          provider: config.provider,
+          baseUrl: config.baseUrl,
+          model: config.model,
+          err,
+        });
         const isAbort =
           err instanceof Error &&
           (err.name === "AbortError" ||
@@ -188,8 +206,8 @@ export function createAiProvider(
         return {
           ok: false,
           code: "AI_PROVIDER_ERROR",
-          message:
-            "Unable to reach the AI learning service right now. You can continue all missions without interruption.",
+          message: `Unable to reach the AI learning service: ${err instanceof Error ? err.message : String(err)
+            }`,
           status: 502,
         };
       } finally {
