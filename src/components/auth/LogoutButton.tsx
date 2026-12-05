@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
+import { clearLocalGuestPreviewCookie } from "./GuestEntryButton";
 
 export function LogoutButton({ className }: { className?: string }) {
   const router = useRouter();
@@ -10,8 +11,11 @@ export function LogoutButton({ className }: { className?: string }) {
   const [error, setError] = useState<string | null>(null);
 
   async function handleLogout() {
+    if (loading) return;
     setLoading(true);
     setError(null);
+    clearLocalGuestPreviewCookie();
+
     try {
       const res = await fetch("/api/auth/logout", { method: "POST" });
       if (!res.ok) {

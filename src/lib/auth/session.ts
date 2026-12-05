@@ -1,8 +1,15 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Database, PlayerRole } from "../../types/database";
-import { createAdminClient } from "../supabase/admin";
+import type { AppDatabase } from "../db";
+import {
+  ensureNeonInitialMission01,
+  ensureNeonPlayerProfile,
+  parseGuestMetadataFlag,
+} from "../db/profile-repository";
 import { createClient } from "../supabase/server";
 import { apiError } from "../validation/api-response";
+
+export { parseGuestMetadataFlag };
 
 export const GUEST_ACCESS_POLICY = {
   allowedMissionIds: ["mission-01"] as readonly string[],
@@ -42,14 +49,6 @@ export type AuthContext =
 
 type PlayerProfileRow = Database["public"]["Tables"]["player_profiles"]["Row"];
 
-export function parseGuestMetadataFlag(value: unknown): boolean {
-  if (typeof value === "boolean") return value;
-  if (typeof value === "string") {
-    return value.trim().toLowerCase() === "true";
-  }
-  return false;
-}
-
 function buildAuthenticatedPlayer(
   user: User,
   row: PlayerProfileRow
@@ -66,10 +65,24 @@ function buildAuthenticatedPlayer(
   };
 }
 
-async function ensureInitialMission01(
+function isMockSupabaseClient(
+  candidate: unknown
+): candidate is SupabaseClient<Database> {
+  return (
+    typeof candidate === "object" &&
+    candidate !== null &&
+    typeof (candidate as { from?: unknown }).from === "function"
+  );
+}
+
+/**
+ * Legacy mock-Supabase helper used only when existing pre-B2 unit tests pass an
+ * in-memory mock `adminClient`. Production and Neon tests use `ensureNeonInitialMission01`.
+ */
+async function ensureMockInitialMission01(
   supabase: SupabaseClient<Database>,
   userId: string,
-  adminClient?: SupabaseClient<Database>
+  adminClient: SupabaseClient<Database>
 ): Promise<void> {
   const { data: existingMission, error: selectError } = await supabase
     .from("player_mission_progress")
@@ -88,8 +101,7 @@ async function ensureInitialMission01(
     return;
   }
 
-  const admin = adminClient ?? createAdminClient();
-  const { error: unlockError } = await admin
+  const { error: unlockError } = await adminClient
     .from("player_mission_progress")
     .insert({
       user_id: userId,
@@ -104,10 +116,10 @@ async function ensureInitialMission01(
   }
 }
 
-export async function ensurePlayerProfile(
+async function ensureMockPlayerProfile(
   supabase: SupabaseClient<Database>,
   user: User,
-  adminClient?: SupabaseClient<Database>
+  adminClient: SupabaseClient<Database>
 ): Promise<AuthenticatedPlayer> {
   const isAnonymous = Boolean(user.is_anonymous);
   const { data: existing, error: selectError } = await supabase
@@ -124,7 +136,7 @@ export async function ensurePlayerProfile(
   if (row) {
     const player = buildAuthenticatedPlayer(user, row);
     if (!player.isGuest) {
-      await ensureInitialMission01(supabase, user.id, adminClient);
+      await ensureMockInitialMission01(supabase, user.id, adminClient);
     }
     return player;
   }
@@ -136,10 +148,8 @@ export async function ensurePlayerProfile(
   const initialGuest =
     isAnonymous || parseGuestMetadataFlag(user.user_metadata?.is_guest);
 
-  const admin = adminClient ?? createAdminClient();
   let created: PlayerProfileRow | null = null;
-
-  const { data: inserted, error: insertError } = await admin
+  const { data: inserted, error: insertError } = await adminClient
     .from("player_profiles")
     .insert({
       id: user.id,
@@ -157,7 +167,7 @@ export async function ensurePlayerProfile(
       );
     }
 
-    const { data: concurrentRow, error: refetchError } = await admin
+    const { data: concurrentRow, error: refetchError } = await adminClient
       .from("player_profiles")
       .select("*")
       .eq("id", user.id)
@@ -179,9 +189,8 @@ export async function ensurePlayerProfile(
   }
 
   const player = buildAuthenticatedPlayer(user, created);
-
   if (!player.isGuest) {
-    const { error: unlockError } = await admin
+    const { error: unlockError } = await adminClient
       .from("player_mission_progress")
       .insert({
         user_id: user.id,
@@ -199,9 +208,43 @@ export async function ensurePlayerProfile(
   return player;
 }
 
+/**
+ * Ensures an authenticated Supabase Auth user has a corresponding profile row
+ * and initial Mission 01 access in Neon PostgreSQL.
+ *
+ * Accepts an optional `AppDatabase` (for injected Neon test pools) or a legacy
+ * mock Supabase client for untouched Phase B2/security unit tests.
+ */
+export async function ensurePlayerProfile(
+  supabase: SupabaseClient<Database>,
+  user: User,
+  dbOrMockAdmin?: AppDatabase | SupabaseClient<Database>
+): Promise<AuthenticatedPlayer> {
+  if (isMockSupabaseClient(dbOrMockAdmin)) {
+    return ensureMockPlayerProfile(supabase, user, dbOrMockAdmin);
+  }
+
+  return ensureNeonPlayerProfile(user, dbOrMockAdmin);
+}
+
+/**
+ * Backfills initial Mission 01 progress in Neon PostgreSQL for a verified user ID.
+ */
+export async function ensureInitialMission01(
+  userId: string,
+  db?: AppDatabase
+): Promise<void> {
+  return ensureNeonInitialMission01(userId, db);
+}
+
+/**
+ * Resolves the authoritative authentication context by validating the user via
+ * Supabase Auth (`supabase.auth.getUser()`) and loading/provisioning their
+ * profile in Neon PostgreSQL.
+ */
 export async function resolveAuthContext(
   supabase: ServerSupabaseClient,
-  adminClient?: SupabaseClient<Database>
+  dbOrMockAdmin?: AppDatabase | SupabaseClient<Database>
 ): Promise<AuthContext> {
   const { data, error } = await supabase.auth.getUser();
 
@@ -214,7 +257,7 @@ export async function resolveAuthContext(
     };
   }
 
-  const player = await ensurePlayerProfile(supabase, data.user, adminClient);
+  const player = await ensurePlayerProfile(supabase, data.user, dbOrMockAdmin);
   return {
     isAuthenticated: true,
     user: data.user,

@@ -156,25 +156,35 @@ export function useInvestigation(
         if (!sessionRes.ok) return;
         const sessionJson = (await sessionRes.json()) as ApiResponse<{
           authenticated: boolean;
+          user: { isGuest?: boolean } | null;
         }>;
-        if (cancelled || !sessionJson.data?.authenticated) {
+        if (
+          cancelled ||
+          !sessionJson.data?.authenticated ||
+          sessionJson.data.user?.isGuest
+        ) {
           return;
         }
 
-        // Safely migrate any pre-existing localStorage clues for this mission
-        const localSnapshot = getClientInvestigationProgress(
-          missionId,
-          clueLeads
-        );
-        if (localSnapshot.discoveredClueIds.length > 0) {
-          await fetch("/api/progress", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              missionId,
-              clueIds: localSnapshot.discoveredClueIds,
-            }),
-          });
+        // Safely migrate any pre-existing localStorage clues for guest-eligible Mission 01
+        if (missionId === "mission-01") {
+          const localSnapshot = getClientInvestigationProgress(
+            missionId,
+            clueLeads
+          );
+          if (localSnapshot.discoveredClueIds.length > 0) {
+            const syncRes = await fetch("/api/progress", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                missionId,
+                clueIds: localSnapshot.discoveredClueIds,
+              }),
+            });
+            if (syncRes.ok) {
+              resetClientInvestigation(missionId, clueLeads);
+            }
+          }
         }
 
         const progressRes = await fetch(

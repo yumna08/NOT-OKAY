@@ -87,15 +87,15 @@ export function EchoSidebar({
       <div className="space-y-6">
         <div className="flex items-center justify-between px-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-blue-600 text-white shadow-sm shadow-violet-950/50">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#9E6899] to-[#5B3765] text-white shadow-sm shadow-[#5B3765]/40">
               <Radar className="h-5 w-5" />
             </div>
             <div>
               <p className="text-base font-semibold tracking-tight text-slate-50">
-                EchoSpace
+                Not Okay
               </p>
-              <p className="text-[11px] font-medium uppercase tracking-wider text-violet-300/80">
-                Simulation Env
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[#F3CCDE]/85">
+                Simulation Sandbox
               </p>
             </div>
           </div>
@@ -109,7 +109,7 @@ export function EchoSidebar({
           </button>
         </div>
 
-        <nav aria-label="EchoSpace primary navigation" className="space-y-1">
+        <nav aria-label="Not Okay simulation navigation" className="space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -122,9 +122,9 @@ export function EchoSidebar({
                 type="button"
                 onClick={() => handleClick(item)}
                 aria-current={isActive ? "page" : undefined}
-                className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                className={`group flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE] ${
                   isActive
-                    ? "bg-gradient-to-r from-violet-600/25 to-blue-600/20 text-white ring-1 ring-violet-500/40"
+                    ? "bg-gradient-to-r from-[#5B3765]/75 to-[#9E6899]/35 text-white ring-1 ring-[#D6A8C4]/45"
                     : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
                 }`}
               >
@@ -132,7 +132,7 @@ export function EchoSidebar({
                   <Icon
                     className={`h-4.5 w-4.5 ${
                       isActive
-                        ? "text-violet-300"
+                        ? "text-[#F3CCDE]"
                         : "text-slate-400 group-hover:text-slate-200"
                     }`}
                   />
@@ -165,11 +165,11 @@ export function EchoSidebar({
         </div>
 
         <Link
-          href="/"
+          href="/cases"
           className="flex w-full items-center gap-3 rounded-xl border border-slate-800 px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
         >
           <LogOut className="h-4 w-4 text-slate-400" />
-          <span>Exit Mission</span>
+          <span>Exit to Missions</span>
         </Link>
       </div>
     </div>
@@ -188,7 +188,7 @@ export function EchoSidebar({
           className="fixed inset-0 z-50 flex lg:hidden"
           role="dialog"
           aria-modal="true"
-          aria-label="EchoSpace navigation drawer"
+          aria-label="Not Okay navigation drawer"
         >
           <div
             className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs"

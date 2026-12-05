@@ -117,8 +117,8 @@ export function EchoRightPanel({
             id="trending-topics-heading"
             className="flex items-center gap-2 text-sm font-semibold text-white"
           >
-            <Compass className="h-4 w-4 text-violet-400" />
-            Trending on EchoSpace
+            <Compass className="h-4 w-4 text-[#D6A8C4]" />
+            Trending in Simulation
           </h2>
           <div className="mt-3 flex flex-wrap gap-2">
             {trendingTopics.map((topic) => (

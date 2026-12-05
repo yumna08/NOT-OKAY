@@ -1,31 +1,44 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import {
   getAllMissions,
   getClueById,
   getMissionById,
 } from "../features/echo/services/scenario.service";
+import { GUEST_ACCESS_POLICY } from "../lib/auth/session";
+import { classifyDatabaseError, getDb, type AppDatabase } from "../lib/db";
+import {
+  assertMissionAvailableTx,
+  assertTrustedPlayerMutationTx,
+  DomainMutationError,
+  recalculatePlayerScoresAndAchievementsTx,
+} from "../lib/db/game-mutations";
+import { isValidUuid } from "../lib/db/profile-repository";
+import {
+  discoveredClues,
+  playerAchievements,
+  playerMissionProgress,
+  puzzleCompletions,
+  type DiscoveredClueRecord,
+  type PlayerMissionProgressRecord,
+} from "../lib/db/schema";
 import { getServerPuzzlesByMission } from "../lib/scoring/puzzle-registry";
 import {
-  calculateMissionScore,
-  evaluateAchievementsForMission,
+  CLUE_DISCOVERY_POINTS,
+  MISSION_COMPLETION_BONUS,
 } from "../lib/scoring/scoring.service";
-import type { Database, MissionProgressStatus } from "../types/database";
-import type { DiscoveredClue, EchoClue, InvestigationProgress } from "../types/investigation";
+import type { MissionProgressStatus } from "../types/database";
+import type {
+  DiscoveredClue,
+  EchoClue,
+  InvestigationProgress,
+} from "../types/investigation";
 import {
-  getMissionAccessMap,
   isMissionAccessibleForPlayer,
   MISSION_ORDER,
   resolveMission,
+  type MissionAccessOptions,
   type MissionServiceResult,
 } from "./mission.service";
-
-type DiscoveredClueRow = Database["public"]["Tables"]["discovered_clues"]["Row"];
-type MissionProgressRow =
-  Database["public"]["Tables"]["player_mission_progress"]["Row"];
-type PuzzleCompletionRow =
-  Database["public"]["Tables"]["puzzle_completions"]["Row"];
-type AchievementRow =
-  Database["public"]["Tables"]["player_achievements"]["Row"];
 
 export interface PlayerProgressOverview {
   userId: string;
@@ -51,9 +64,16 @@ export interface PlayerProgressOverview {
   }>;
 }
 
-function rowToDiscoveredClue(row: DiscoveredClueRow): DiscoveredClue | null {
-  const clue = getClueById(row.clue_id);
-  if (!clue || clue.missionId !== row.mission_id) return null;
+function toUtcIso(value: string): string {
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? value : new Date(parsed).toISOString();
+}
+
+function recordToDiscoveredClue(
+  row: DiscoveredClueRecord
+): DiscoveredClue | null {
+  const clue = getClueById(row.clueId);
+  if (!clue || clue.missionId !== row.missionId) return null;
   return {
     clueId: clue.id,
     missionId: clue.missionId,
@@ -62,28 +82,28 @@ function rowToDiscoveredClue(row: DiscoveredClueRow): DiscoveredClue | null {
     title: clue.title,
     description: clue.description,
     evidence: clue.evidence,
-    discoveredAt: row.discovered_at,
+    discoveredAt: toUtcIso(row.discoveredAt),
   };
 }
 
 function buildInvestigationProgressForMission(
   missionId: string,
-  rows: readonly DiscoveredClueRow[]
+  rows: readonly DiscoveredClueRecord[]
 ): InvestigationProgress {
   const mission = getMissionById(missionId);
   const totalClues = mission?.clues.length ?? 0;
-  const discoveredClues: DiscoveredClue[] = [];
+  const discoveredCluesList: DiscoveredClue[] = [];
   const seen = new Set<string>();
 
   for (const row of rows) {
-    if (row.mission_id !== missionId || seen.has(row.clue_id)) continue;
-    const mapped = rowToDiscoveredClue(row);
+    if (row.missionId !== missionId || seen.has(row.clueId)) continue;
+    const mapped = recordToDiscoveredClue(row);
     if (!mapped) continue;
-    seen.add(row.clue_id);
-    discoveredClues.push(mapped);
+    seen.add(row.clueId);
+    discoveredCluesList.push(mapped);
   }
 
-  const discoveredClueIds = discoveredClues.map((c) => c.clueId);
+  const discoveredClueIds = discoveredCluesList.map((c) => c.clueId);
   const discoveredCount = discoveredClueIds.length;
   const remainingCount = Math.max(0, totalClues - discoveredCount);
   const completionPercentage =
@@ -92,7 +112,7 @@ function buildInvestigationProgressForMission(
   return {
     missionId,
     discoveredClueIds,
-    discoveredClues,
+    discoveredClues: discoveredCluesList,
     totalClues,
     discoveredCount,
     remainingCount,
@@ -100,161 +120,74 @@ function buildInvestigationProgressForMission(
   };
 }
 
-export async function recalculateScoresAndAchievements(
-  supabase: SupabaseClient<Database>,
-  userId: string,
-  missionId: string
-): Promise<{ missionScore: number; totalScore: number }> {
-  const mission = getMissionById(missionId);
-  if (!mission) return { missionScore: 0, totalScore: 0 };
-
-  const [{ data: clueRows }, { data: completionRows }, { data: missionRows }] =
-    await Promise.all([
-      supabase
-        .from("discovered_clues")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("mission_id", missionId),
-      supabase
-        .from("puzzle_completions")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("mission_id", missionId),
-      supabase
-        .from("player_mission_progress")
-        .select("*")
-        .eq("user_id", userId),
-    ]);
-
-  const discoveredList = (clueRows ?? []) as DiscoveredClueRow[];
-  const puzzleList = (completionRows ?? []) as PuzzleCompletionRow[];
-  const allMissionRows = (missionRows ?? []) as MissionProgressRow[];
-
-  const currentMissionRow = allMissionRows.find(
-    (r) => r.mission_id === missionId
-  );
-  const puzzlePointsAwarded = puzzleList.reduce(
-    (sum, p) => sum + p.points_awarded,
-    0
-  );
-  const completionRewarded = Boolean(currentMissionRow?.completion_rewarded);
-
-  const missionScore = calculateMissionScore({
-    discoveredCluesCount: discoveredList.length,
-    puzzlePointsAwarded,
-    completionRewarded,
-  });
-
-  if (currentMissionRow) {
-    await supabase
-      .from("player_mission_progress")
-      .update({ score: missionScore })
-      .eq("user_id", userId)
-      .eq("mission_id", missionId);
-  } else {
-    await supabase.from("player_mission_progress").upsert(
-      {
-        user_id: userId,
-        mission_id: missionId,
-        status: "in_progress",
-        score: missionScore,
-      },
-      { onConflict: "user_id,mission_id" }
-    );
-  }
-
-  const completedMissionsCount = allMissionRows.filter(
-    (r) => r.status === "completed"
-  ).length;
-  const achievementCodes = evaluateAchievementsForMission({
-    missionId,
-    discoveredCluesCount: discoveredList.length,
-    totalMissionClues: mission.clues.length,
-    missionCompleted: currentMissionRow?.status === "completed",
-    completedMissionsCount,
-  });
-
-  if (achievementCodes.length > 0) {
-    await supabase.from("player_achievements").upsert(
-      achievementCodes.map((code) => ({
-        user_id: userId,
-        achievement_code: code,
-        mission_id: code === "ctrl_her_graduate" ? null : missionId,
-      })),
-      { onConflict: "user_id,achievement_code" }
-    );
-  }
-
-  const { data: refreshedMissions } = await supabase
-    .from("player_mission_progress")
-    .select("score")
-    .eq("user_id", userId);
-
-  const refreshedScores = (refreshedMissions ?? []) as Array<{ score: number }>;
-  const totalScore = refreshedScores.reduce((sum, m) => sum + m.score, 0);
-
-  await supabase
-    .from("player_profiles")
-    .update({ total_score: totalScore })
-    .eq("id", userId);
-
-  return { missionScore, totalScore };
-}
-
 export async function getPlayerProgressOverview(
-  supabase: SupabaseClient<Database>,
   userId: string,
-  filterMissionId?: string
+  filterMissionId?: string,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<PlayerProgressOverview> {
-  const [
-    { data: missionRows },
-    { data: clueRows },
-    { data: puzzleRows },
-    { data: achievementRows },
-  ] = await Promise.all([
-    supabase
-      .from("player_mission_progress")
-      .select("*")
-      .eq("user_id", userId),
-    supabase.from("discovered_clues").select("*").eq("user_id", userId),
-    supabase.from("puzzle_completions").select("*").eq("user_id", userId),
-    supabase.from("player_achievements").select("*").eq("user_id", userId),
-  ]);
+  if (!isValidUuid(userId)) {
+    throw new Error("Invalid authenticated user identifier.");
+  }
 
-  const progressMap = new Map(
-    ((missionRows ?? []) as MissionProgressRow[]).map((r) => [r.mission_id, r])
-  );
-  const allClueRows = (clueRows ?? []) as DiscoveredClueRow[];
-  const allPuzzleRows = (puzzleRows ?? []) as PuzzleCompletionRow[];
-  const allAchievements = (achievementRows ?? []) as AchievementRow[];
+  let missionRows: PlayerMissionProgressRecord[];
+  let clueRows: DiscoveredClueRecord[];
+  let puzzleRows: Array<typeof puzzleCompletions.$inferSelect>;
+  let achievementRows: Array<typeof playerAchievements.$inferSelect>;
 
+  try {
+    [missionRows, clueRows, puzzleRows, achievementRows] = await Promise.all([
+      db
+        .select()
+        .from(playerMissionProgress)
+        .where(eq(playerMissionProgress.userId, userId)),
+      db
+        .select()
+        .from(discoveredClues)
+        .where(eq(discoveredClues.userId, userId)),
+      db
+        .select()
+        .from(puzzleCompletions)
+        .where(eq(puzzleCompletions.userId, userId)),
+      db
+        .select()
+        .from(playerAchievements)
+        .where(eq(playerAchievements.userId, userId)),
+    ]);
+  } catch (err) {
+    const classified = classifyDatabaseError(err);
+    throw new Error(`Failed to load player progress (${classified.code}).`);
+  }
+
+  const progressMap = new Map(missionRows.map((r) => [r.missionId, r]));
   const missionsToInclude = filterMissionId
     ? getAllMissions().filter((m) => m.id === filterMissionId)
     : getAllMissions();
 
   const missions = missionsToInclude.map((mission) => {
-    const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
+    const access = isMissionAccessibleForPlayer(
+      mission.id,
+      userId,
+      progressMap,
+      options
+    );
     const row = progressMap.get(mission.id);
-    const solvedPuzzleIds = allPuzzleRows
-      .filter((p) => p.mission_id === mission.id)
-      .map((p) => p.puzzle_id);
+    const solvedPuzzleIds = puzzleRows
+      .filter((p) => p.missionId === mission.id)
+      .map((p) => p.puzzleId);
 
     return {
       missionId: mission.id,
       status: access.status,
       score: row?.score ?? 0,
-      completedAt: row?.completed_at ?? null,
-      investigation: buildInvestigationProgressForMission(
-        mission.id,
-        allClueRows
-      ),
+      completedAt: row?.completedAt ? toUtcIso(row.completedAt) : null,
+      investigation: buildInvestigationProgressForMission(mission.id, clueRows),
       solvedPuzzleIds,
     };
   });
 
-  const allMissionRows = (missionRows ?? []) as MissionProgressRow[];
-  const totalScore = allMissionRows.reduce((sum, r) => sum + r.score, 0);
-  const completedMissionsCount = allMissionRows.filter(
+  const totalScore = missionRows.reduce((sum, r) => sum + r.score, 0);
+  const completedMissionsCount = missionRows.filter(
     (r) => r.status === "completed"
   ).length;
 
@@ -262,29 +195,30 @@ export async function getPlayerProgressOverview(
     userId,
     totalScore,
     stats: {
-      discoveredCluesCount: allClueRows.length,
+      discoveredCluesCount: clueRows.length,
       completedMissionsCount,
-      solvedPuzzlesCount: allPuzzleRows.length,
-      achievementsCount: allAchievements.length,
+      solvedPuzzlesCount: puzzleRows.length,
+      achievementsCount: achievementRows.length,
     },
     missions,
-    achievements: allAchievements.map((a) => ({
-      code: a.achievement_code,
-      missionId: a.mission_id,
-      unlockedAt: a.unlocked_at,
+    achievements: achievementRows.map((a) => ({
+      code: a.achievementCode,
+      missionId: a.missionId,
+      unlockedAt: toUtcIso(a.unlockedAt),
     })),
   };
 }
 
 export async function recordClueDiscoveryForPlayer(
-  supabase: SupabaseClient<Database>,
   userId: string,
   input: {
     missionId: string;
     sourceType: EchoClue["sourceType"];
     sourceId: string;
     clueId: string;
-  }
+  },
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<
   MissionServiceResult<{
     status: "newly_collected" | "already_discovered";
@@ -294,6 +228,15 @@ export async function recordClueDiscoveryForPlayer(
     totalScore: number;
   }>
 > {
+  if (options?.isGuest) {
+    return {
+      ok: false,
+      code: "GUEST_FORBIDDEN",
+      message: "Guest accounts cannot persist clue discoveries.",
+      status: 403,
+    };
+  }
+
   const mission = getMissionById(input.missionId);
   if (!mission) {
     return {
@@ -301,17 +244,6 @@ export async function recordClueDiscoveryForPlayer(
       code: "MISSION_NOT_FOUND",
       message: `Mission "${input.missionId}" was not found.`,
       status: 404,
-    };
-  }
-
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
-  if (!access.accessible) {
-    return {
-      ok: false,
-      code: "MISSION_LOCKED",
-      message: access.unlockRequirement ?? "Mission is locked.",
-      status: 403,
     };
   }
 
@@ -330,27 +262,112 @@ export async function recordClueDiscoveryForPlayer(
     };
   }
 
-  const { data: existingClue } = await supabase
-    .from("discovered_clues")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("mission_id", mission.id)
-    .eq("clue_id", clue.id)
-    .maybeSingle();
+  try {
+    const txResult = await db.transaction(async (tx) => {
+      const profile = await assertTrustedPlayerMutationTx(tx, userId);
+      const missionRow = await assertMissionAvailableTx(tx, userId, mission.id);
+      const nowIso = new Date().toISOString();
 
-  const existingRow = existingClue as DiscoveredClueRow | null;
-  if (existingRow) {
-    const overview = await getPlayerProgressOverview(
-      supabase,
-      userId,
-      mission.id
-    );
+      const insertedRows = await tx
+        .insert(discoveredClues)
+        .values({
+          userId,
+          missionId: mission.id,
+          clueId: clue.id,
+          sourceType: clue.sourceType,
+          sourceId: clue.sourceId,
+          discoveredAt: nowIso,
+        })
+        .onConflictDoNothing({
+          target: [
+            discoveredClues.userId,
+            discoveredClues.missionId,
+            discoveredClues.clueId,
+          ],
+        })
+        .returning({ discoveredAt: discoveredClues.discoveredAt });
+
+      let discoveryStatus: "newly_collected" | "already_discovered";
+      let discoveredAt: string;
+      let totalScore: number;
+
+      if (insertedRows.length === 0) {
+        discoveryStatus = "already_discovered";
+        const [existingRow] = await tx
+          .select({ discoveredAt: discoveredClues.discoveredAt })
+          .from(discoveredClues)
+          .where(
+            and(
+              eq(discoveredClues.userId, userId),
+              eq(discoveredClues.missionId, mission.id),
+              eq(discoveredClues.clueId, clue.id)
+            )
+          )
+          .limit(1);
+        discoveredAt = existingRow?.discoveredAt
+          ? toUtcIso(existingRow.discoveredAt)
+          : nowIso;
+        totalScore = profile.totalScore;
+      } else {
+        discoveryStatus = "newly_collected";
+        discoveredAt = toUtcIso(insertedRows[0]!.discoveredAt);
+
+        if (missionRow.status === "unlocked") {
+          await tx
+            .update(playerMissionProgress)
+            .set({
+              status: "in_progress",
+              startedAt: missionRow.startedAt ?? nowIso,
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(playerMissionProgress.userId, userId),
+                eq(playerMissionProgress.missionId, mission.id)
+              )
+            );
+        }
+
+        const recalculated = await recalculatePlayerScoresAndAchievementsTx(tx, {
+          userId,
+          missionId: mission.id,
+          totalMissionClues: mission.clues.length,
+          cluePoints: CLUE_DISCOVERY_POINTS,
+          completionBonus: MISSION_COMPLETION_BONUS,
+        });
+        totalScore = recalculated.totalScore;
+      }
+
+      const missionClueRows = await tx
+        .select()
+        .from(discoveredClues)
+        .where(
+          and(
+            eq(discoveredClues.userId, userId),
+            eq(discoveredClues.missionId, mission.id)
+          )
+        );
+
+      return {
+        status: discoveryStatus,
+        discoveredAt,
+        totalScore,
+        progress: buildInvestigationProgressForMission(
+          mission.id,
+          missionClueRows
+        ),
+      };
+    });
+
     return {
       ok: true,
       data: {
-        status: "already_discovered",
-        message: "You have already collected this clue.",
-        clue: rowToDiscoveredClue(existingRow) ?? {
+        status: txResult.status,
+        message:
+          txResult.status === "already_discovered"
+            ? "You have already collected this clue."
+            : `Evidence collected: ${clue.title}`,
+        clue: {
           clueId: clue.id,
           missionId: clue.missionId,
           sourceType: clue.sourceType,
@@ -358,55 +375,21 @@ export async function recordClueDiscoveryForPlayer(
           title: clue.title,
           description: clue.description,
           evidence: clue.evidence,
-          discoveredAt: existingRow.discovered_at,
+          discoveredAt: txResult.discoveredAt,
         },
-        progress: overview.missions[0]!.investigation,
-        totalScore: overview.totalScore,
+        progress: txResult.progress,
+        totalScore: txResult.totalScore,
       },
     };
-  }
-
-  const nowIso = new Date().toISOString();
-  const { error: insertError } = await supabase
-    .from("discovered_clues")
-    .insert({
-      user_id: userId,
-      mission_id: mission.id,
-      clue_id: clue.id,
-      source_type: clue.sourceType,
-      source_id: clue.sourceId,
-      discovered_at: nowIso,
-    });
-
-  if (insertError) {
-    // Handle concurrent duplicate gracefully (23505)
-    if (insertError.code === "23505") {
-      const overview = await getPlayerProgressOverview(
-        supabase,
-        userId,
-        mission.id
-      );
+  } catch (err) {
+    if (err instanceof DomainMutationError) {
       return {
-        ok: true,
-        data: {
-          status: "already_discovered",
-          message: "You have already collected this clue.",
-          clue: {
-            clueId: clue.id,
-            missionId: clue.missionId,
-            sourceType: clue.sourceType,
-            sourceId: clue.sourceId,
-            title: clue.title,
-            description: clue.description,
-            evidence: clue.evidence,
-            discoveredAt: nowIso,
-          },
-          progress: overview.missions[0]!.investigation,
-          totalScore: overview.totalScore,
-        },
+        ok: false,
+        code: err.code,
+        message: err.message,
+        status: err.status,
       };
     }
-
     return {
       ok: false,
       code: "CLUE_PERSIST_FAILED",
@@ -414,65 +397,13 @@ export async function recordClueDiscoveryForPlayer(
       status: 500,
     };
   }
-
-  const existingMissionRow = progressMap.get(mission.id);
-  if (!existingMissionRow) {
-    await supabase.from("player_mission_progress").upsert(
-      {
-        user_id: userId,
-        mission_id: mission.id,
-        status: "in_progress",
-        started_at: nowIso,
-      },
-      { onConflict: "user_id,mission_id" }
-    );
-  } else if (existingMissionRow.status === "unlocked") {
-    await supabase
-      .from("player_mission_progress")
-      .update({
-        status: "in_progress",
-        started_at: existingMissionRow.started_at ?? nowIso,
-      })
-      .eq("user_id", userId)
-      .eq("mission_id", mission.id);
-  }
-
-  const { totalScore } = await recalculateScoresAndAchievements(
-    supabase,
-    userId,
-    mission.id
-  );
-  const overview = await getPlayerProgressOverview(
-    supabase,
-    userId,
-    mission.id
-  );
-
-  return {
-    ok: true,
-    data: {
-      status: "newly_collected",
-      message: `Evidence collected: ${clue.title}`,
-      clue: {
-        clueId: clue.id,
-        missionId: clue.missionId,
-        sourceType: clue.sourceType,
-        sourceId: clue.sourceId,
-        title: clue.title,
-        description: clue.description,
-        evidence: clue.evidence,
-        discoveredAt: nowIso,
-      },
-      progress: overview.missions[0]!.investigation,
-      totalScore,
-    },
-  };
 }
 
 export async function reconcileLocalCluesForPlayer(
-  supabase: SupabaseClient<Database>,
   userId: string,
-  input: { missionId: string; clueIds: string[] }
+  input: { missionId: string; clueIds: string[] },
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<
   MissionServiceResult<{
     syncedCount: number;
@@ -481,6 +412,15 @@ export async function reconcileLocalCluesForPlayer(
     totalScore: number;
   }>
 > {
+  if (options?.isGuest) {
+    return {
+      ok: false,
+      code: "GUEST_FORBIDDEN",
+      message: "Guest accounts cannot persist progress.",
+      status: 403,
+    };
+  }
+
   const mission = getMissionById(input.missionId);
   if (!mission) {
     return {
@@ -491,13 +431,12 @@ export async function reconcileLocalCluesForPlayer(
     };
   }
 
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
-  if (!access.accessible) {
+  if (!GUEST_ACCESS_POLICY.allowedMissionIds.includes(mission.id)) {
     return {
       ok: false,
-      code: "MISSION_LOCKED",
-      message: access.unlockRequirement ?? "Mission is locked.",
+      code: "SYNC_NOT_ALLOWED",
+      message:
+        "Local clue reconciliation is only permitted for guest-accessible missions.",
       status: 403,
     };
   }
@@ -505,46 +444,118 @@ export async function reconcileLocalCluesForPlayer(
   const missionClueMap = new Map(mission.clues.map((c) => [c.id, c]));
   const uniqueIds = [...new Set(input.clueIds)];
 
-  let syncedCount = 0;
+  const validClues: EchoClue[] = [];
   let rejectedCount = 0;
-
   for (const clueId of uniqueIds) {
     const clue = missionClueMap.get(clueId);
     if (!clue) {
       rejectedCount++;
-      continue;
-    }
-    const res = await recordClueDiscoveryForPlayer(supabase, userId, {
-      missionId: mission.id,
-      sourceType: clue.sourceType,
-      sourceId: clue.sourceId,
-      clueId: clue.id,
-    });
-    if (res.ok && res.data.status === "newly_collected") {
-      syncedCount++;
+    } else {
+      validClues.push(clue);
     }
   }
 
-  const overview = await getPlayerProgressOverview(
-    supabase,
-    userId,
-    mission.id
-  );
-  return {
-    ok: true,
-    data: {
-      syncedCount,
-      rejectedCount,
-      progress: overview.missions[0]!.investigation,
-      totalScore: overview.totalScore,
-    },
-  };
+  try {
+    const result = await db.transaction(async (tx) => {
+      const profile = await assertTrustedPlayerMutationTx(tx, userId);
+      const missionRow = await assertMissionAvailableTx(tx, userId, mission.id);
+      const nowIso = new Date().toISOString();
+
+      let syncedCount = 0;
+      if (validClues.length > 0) {
+        const inserted = await tx
+          .insert(discoveredClues)
+          .values(
+            validClues.map((clue) => ({
+              userId,
+              missionId: mission.id,
+              clueId: clue.id,
+              sourceType: clue.sourceType,
+              sourceId: clue.sourceId,
+              discoveredAt: nowIso,
+            }))
+          )
+          .onConflictDoNothing({
+            target: [
+              discoveredClues.userId,
+              discoveredClues.missionId,
+              discoveredClues.clueId,
+            ],
+          })
+          .returning({ id: discoveredClues.id });
+        syncedCount = inserted.length;
+      }
+
+      let totalScore = profile.totalScore;
+      if (syncedCount > 0) {
+        if (missionRow.status === "unlocked") {
+          await tx
+            .update(playerMissionProgress)
+            .set({
+              status: "in_progress",
+              startedAt: missionRow.startedAt ?? nowIso,
+              updatedAt: nowIso,
+            })
+            .where(
+              and(
+                eq(playerMissionProgress.userId, userId),
+                eq(playerMissionProgress.missionId, mission.id)
+              )
+            );
+        }
+
+        const recalculated = await recalculatePlayerScoresAndAchievementsTx(tx, {
+          userId,
+          missionId: mission.id,
+          totalMissionClues: mission.clues.length,
+          cluePoints: CLUE_DISCOVERY_POINTS,
+          completionBonus: MISSION_COMPLETION_BONUS,
+        });
+        totalScore = recalculated.totalScore;
+      }
+
+      const clueRows = await tx
+        .select()
+        .from(discoveredClues)
+        .where(
+          and(
+            eq(discoveredClues.userId, userId),
+            eq(discoveredClues.missionId, mission.id)
+          )
+        );
+
+      return {
+        syncedCount,
+        rejectedCount,
+        progress: buildInvestigationProgressForMission(mission.id, clueRows),
+        totalScore,
+      };
+    });
+
+    return { ok: true, data: result };
+  } catch (err) {
+    if (err instanceof DomainMutationError) {
+      return {
+        ok: false,
+        code: err.code,
+        message: err.message,
+        status: err.status,
+      };
+    }
+    return {
+      ok: false,
+      code: "SYNC_FAILED",
+      message: "Failed to reconcile local clues.",
+      status: 500,
+    };
+  }
 }
 
 export async function completeMissionForPlayer(
-  supabase: SupabaseClient<Database>,
   userId: string,
-  idOrSlug: string
+  idOrSlug: string,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<
   MissionServiceResult<{
     missionId: string;
@@ -555,6 +566,15 @@ export async function completeMissionForPlayer(
     unlockedNextMissionId: string | null;
   }>
 > {
+  if (options?.isGuest) {
+    return {
+      ok: false,
+      code: "GUEST_FORBIDDEN",
+      message: "Guest accounts cannot complete missions or earn rewards.",
+      status: 403,
+    };
+  }
+
   const mission = resolveMission(idOrSlug);
   if (!mission) {
     return {
@@ -565,115 +585,146 @@ export async function completeMissionForPlayer(
     };
   }
 
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
-  if (!access.accessible) {
-    return {
-      ok: false,
-      code: "MISSION_LOCKED",
-      message: access.unlockRequirement ?? "Mission is locked.",
-      status: 403,
-    };
-  }
-
-  const existingRow = progressMap.get(mission.id);
-  if (existingRow?.status === "completed" && existingRow.completion_rewarded) {
-    const overview = await getPlayerProgressOverview(supabase, userId);
-    return {
-      ok: true,
-      data: {
-        missionId: mission.id,
-        alreadyCompleted: true,
-        bonusAwarded: 0,
-        missionScore: existingRow.score,
-        totalScore: overview.totalScore,
-        unlockedNextMissionId: null,
-      },
-    };
-  }
-
-  // Verify required clues & mission puzzles are solved on the server
-  const [{ data: clueRows }, { data: puzzleRows }] = await Promise.all([
-    supabase
-      .from("discovered_clues")
-      .select("clue_id")
-      .eq("user_id", userId)
-      .eq("mission_id", mission.id),
-    supabase
-      .from("puzzle_completions")
-      .select("puzzle_id")
-      .eq("user_id", userId)
-      .eq("mission_id", mission.id),
-  ]);
-
-  const discoveredCount = (clueRows ?? []).length;
-  if (discoveredCount < mission.clues.length) {
-    return {
-      ok: false,
-      code: "INVESTIGATION_INCOMPLETE",
-      message: `Collect all ${mission.clues.length} clues before completing ${mission.title}.`,
-      status: 409,
-    };
-  }
-
   const missionPuzzles = getServerPuzzlesByMission(mission.id);
-  const solvedIds = new Set(
-    ((puzzleRows ?? []) as Array<{ puzzle_id: string }>).map((p) => p.puzzle_id)
-  );
-  const unsolvedPuzzles = missionPuzzles.filter((p) => !solvedIds.has(p.id));
-  if (unsolvedPuzzles.length > 0) {
-    return {
-      ok: false,
-      code: "PUZZLES_INCOMPLETE",
-      message: `Solve all mission puzzles before completing ${mission.title}.`,
-      status: 409,
-    };
-  }
-
-  const nowIso = new Date().toISOString();
-  await supabase.from("player_mission_progress").upsert(
-    {
-      user_id: userId,
-      mission_id: mission.id,
-      status: "completed",
-      completed_at: existingRow?.completed_at ?? nowIso,
-      completion_rewarded: true,
-    },
-    { onConflict: "user_id,mission_id" }
-  );
-
-  // Unlock next sequential mission automatically
+  const requiredPuzzleIds = missionPuzzles.map((p) => p.id);
   const idx = MISSION_ORDER.indexOf(
     mission.id as (typeof MISSION_ORDER)[number]
   );
   const nextMissionId =
     idx >= 0 && idx + 1 < MISSION_ORDER.length ? MISSION_ORDER[idx + 1] : null;
-  if (nextMissionId && !progressMap.has(nextMissionId)) {
-    await supabase.from("player_mission_progress").upsert(
-      {
-        user_id: userId,
-        mission_id: nextMissionId,
-        status: "unlocked",
-      },
-      { onConflict: "user_id,mission_id" }
-    );
+
+  try {
+    const txResult = await db.transaction(async (tx) => {
+      const profile = await assertTrustedPlayerMutationTx(tx, userId);
+      const existingRow = await assertMissionAvailableTx(tx, userId, mission.id);
+      const nowIso = new Date().toISOString();
+
+      if (existingRow.status === "completed" && existingRow.completionRewarded) {
+        return {
+          missionId: mission.id,
+          alreadyCompleted: true,
+          bonusAwarded: 0,
+          missionScore: existingRow.score,
+          totalScore: profile.totalScore,
+          unlockedNextMissionId: null,
+        };
+      }
+
+      const [discoveredRow] = await tx
+        .select({ count: sql<number>`count(*)::integer` })
+        .from(discoveredClues)
+        .where(
+          and(
+            eq(discoveredClues.userId, userId),
+            eq(discoveredClues.missionId, mission.id)
+          )
+        );
+      const discoveredCount = Number(discoveredRow?.count ?? 0);
+
+      if (discoveredCount < mission.clues.length) {
+        throw new DomainMutationError(
+          "INVESTIGATION_INCOMPLETE",
+          `Collect all ${mission.clues.length} clues before completing ${mission.title}.`,
+          409
+        );
+      }
+
+      if (requiredPuzzleIds.length > 0) {
+        const [solvedRow] = await tx
+          .select({
+            count: sql<number>`count(distinct ${puzzleCompletions.puzzleId})::integer`,
+          })
+          .from(puzzleCompletions)
+          .where(
+            and(
+              eq(puzzleCompletions.userId, userId),
+              eq(puzzleCompletions.missionId, mission.id),
+              inArray(puzzleCompletions.puzzleId, requiredPuzzleIds)
+            )
+          );
+        const solvedCount = Number(solvedRow?.count ?? 0);
+        if (solvedCount < requiredPuzzleIds.length) {
+          throw new DomainMutationError(
+            "PUZZLES_INCOMPLETE",
+            `Solve all mission puzzles before completing ${mission.title}.`,
+            409
+          );
+        }
+      }
+
+      await tx
+        .update(playerMissionProgress)
+        .set({
+          status: "completed",
+          completedAt: existingRow.completedAt ?? nowIso,
+          completionRewarded: true,
+          updatedAt: nowIso,
+        })
+        .where(
+          and(
+            eq(playerMissionProgress.userId, userId),
+            eq(playerMissionProgress.missionId, mission.id)
+          )
+        );
+
+      let unlockedNextMissionId: string | null = null;
+      if (nextMissionId) {
+        const unlockedRows = await tx
+          .insert(playerMissionProgress)
+          .values({
+            userId,
+            missionId: nextMissionId,
+            status: "unlocked",
+          })
+          .onConflictDoUpdate({
+            target: [
+              playerMissionProgress.userId,
+              playerMissionProgress.missionId,
+            ],
+            set: {
+              status: "unlocked",
+              updatedAt: nowIso,
+            },
+            setWhere: eq(playerMissionProgress.status, "locked"),
+          })
+          .returning({ missionId: playerMissionProgress.missionId });
+
+        unlockedNextMissionId = unlockedRows[0]?.missionId ?? null;
+      }
+
+      const scores = await recalculatePlayerScoresAndAchievementsTx(tx, {
+        userId,
+        missionId: mission.id,
+        totalMissionClues: mission.clues.length,
+        cluePoints: CLUE_DISCOVERY_POINTS,
+        completionBonus: MISSION_COMPLETION_BONUS,
+      });
+
+      return {
+        missionId: mission.id,
+        alreadyCompleted: false,
+        bonusAwarded: MISSION_COMPLETION_BONUS,
+        missionScore: scores.missionScore,
+        totalScore: scores.totalScore,
+        unlockedNextMissionId,
+      };
+    });
+
+    return { ok: true, data: txResult };
+  } catch (err) {
+    if (err instanceof DomainMutationError) {
+      return {
+        ok: false,
+        code: err.code,
+        message: err.message,
+        status: err.status,
+      };
+    }
+    return {
+      ok: false,
+      code: "MISSION_COMPLETE_FAILED",
+      message: "Failed to complete mission.",
+      status: 500,
+    };
   }
-
-  const { missionScore, totalScore } = await recalculateScoresAndAchievements(
-    supabase,
-    userId,
-    mission.id
-  );
-
-  return {
-    ok: true,
-    data: {
-      missionId: mission.id,
-      alreadyCompleted: false,
-      bonusAwarded: 100,
-      missionScore,
-      totalScore,
-      unlockedNextMissionId: nextMissionId,
-    },
-  };
 }

@@ -1,18 +1,29 @@
 import { z } from "zod";
 
-export const registerSchema = z.object({
-  email: z.string().trim().email("A valid email address is required."),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters long.")
-    .max(128, "Password must not exceed 128 characters."),
-  displayName: z
-    .string()
-    .trim()
-    .min(1, "Display name cannot be empty.")
-    .max(60, "Display name must not exceed 60 characters.")
-    .optional(),
-});
+export const registerSchema = z
+  .object({
+    email: z.string().trim().email("A valid email address is required."),
+    password: z
+      .string()
+      .min(8, "Password must be at least 8 characters long.")
+      .max(128, "Password must not exceed 128 characters."),
+    confirmPassword: z.string().optional(),
+    displayName: z
+      .string()
+      .trim()
+      .min(1, "Display name cannot be empty.")
+      .max(60, "Display name must not exceed 60 characters.")
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.confirmPassword === undefined ||
+      data.confirmPassword === data.password,
+    {
+      message: "Passwords do not match.",
+      path: ["confirmPassword"],
+    }
+  );
 
 export const loginSchema = z.object({
   email: z.string().trim().email("A valid email address is required."),

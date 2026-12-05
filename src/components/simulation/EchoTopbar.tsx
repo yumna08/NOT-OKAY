@@ -46,13 +46,13 @@ export function EchoTopbar({
           </button>
 
           <div className="flex items-center gap-2 lg:hidden">
-            <Radar className="h-5 w-5 text-violet-400" />
-            <span className="text-sm font-semibold text-white">EchoSpace</span>
+            <Radar className="h-5 w-5 text-[#F3CCDE]" />
+            <span className="text-sm font-semibold text-white">Not Okay</span>
           </div>
 
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-violet-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-violet-300 ring-1 ring-violet-500/30">
+              <span className="rounded-md bg-[#9E6899]/25 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#F3CCDE] ring-1 ring-[#D6A8C4]/35">
                 {mission.id}
               </span>
               <h1 className="truncate text-sm font-semibold text-slate-100 sm:text-base">
@@ -98,9 +98,9 @@ export function EchoTopbar({
                   key={item.id}
                   href={`/play/${item.id}/simulation`}
                   title={item.title}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE] ${
                     active
-                      ? "bg-violet-600 text-white shadow-xs"
+                      ? "bg-[#5B3765] text-white shadow-xs"
                       : "text-slate-300 hover:bg-slate-800 hover:text-white"
                   }`}
                 >

@@ -20,11 +20,8 @@ async function AdminContent() {
 
   try {
     ctx = await getAuthContext();
-  } catch (err) {
-    loadError =
-      err instanceof Error
-        ? err.message
-        : "Unable to verify administrator session.";
+  } catch {
+    loadError = "Unable to verify administrator session right now.";
   }
 
   if (loadError) {

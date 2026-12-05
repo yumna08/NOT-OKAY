@@ -49,7 +49,7 @@ export function SocialFeed({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="feed-heading" className="text-lg font-semibold text-white">
-            EchoSpace Feed
+            Not Okay Feed
           </h2>
           <p className="text-xs text-slate-400">
             Simulated community stream for{" "}

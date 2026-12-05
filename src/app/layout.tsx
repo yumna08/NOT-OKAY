@@ -13,9 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "ECHO: CTRL+HER",
+  title: {
+    default: "Not Okay — Digital Safety Learning Platform",
+    template: "%s | Not Okay",
+  },
   description:
-    "Interactive digital-safety investigation platform powered by EchoSpace.",
+    "Gamified digital safety and cybersecurity education helping women recognize, investigate, and respond safely to online threats.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -24,7 +27,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-[#FBF7FA] text-[#38263D]">
+        {children}
+      </body>
     </html>
   );
 }

@@ -1,24 +1,43 @@
-import { requireAuth } from "@/lib/auth/session";
+import { requireRegisteredPlayer } from "@/lib/auth/session";
 import { apiError, apiOk } from "@/lib/validation/api-response";
+import { checkRateLimit, getRateLimitKey } from "@/lib/validation/rate-limit";
 import { completeMissionForPlayer } from "@/services/progress.service";
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const authResult = await requireAuth();
-  if (!authResult.ok) return authResult.response;
+  try {
+    const authResult = await requireRegisteredPlayer();
+    if (!authResult.ok) return authResult.response;
 
-  const { id } = await context.params;
-  const result = await completeMissionForPlayer(
-    authResult.ctx.supabase,
-    authResult.ctx.player.id,
-    id
-  );
+    const rl = checkRateLimit(
+      getRateLimitKey("missions:complete", request, authResult.ctx.player.id),
+      20,
+      60_000
+    );
+    if (!rl.allowed) {
+      return apiError(
+        "RATE_LIMITED",
+        "Too many mission completion requests. Please wait a moment.",
+        429,
+        { retryAfterSeconds: rl.retryAfterSeconds }
+      );
+    }
 
-  if (!result.ok) {
-    return apiError(result.code, result.message, result.status);
+    const { id } = await context.params;
+    const result = await completeMissionForPlayer(
+      authResult.ctx.player.id,
+      id,
+      { isGuest: false }
+    );
+
+    if (!result.ok) {
+      return apiError(result.code, result.message, result.status);
+    }
+
+    return apiOk(result.data);
+  } catch {
+    return apiError("INTERNAL_ERROR", "Unable to complete mission.", 500);
   }
-
-  return apiOk(result.data);
 }

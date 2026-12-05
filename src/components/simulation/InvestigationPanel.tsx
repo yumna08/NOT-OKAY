@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import {
+  ArrowRight,
   CheckCircle2,
   Compass,
   Radar,
@@ -131,15 +133,18 @@ export function InvestigationPanel({
                 <p className="mt-1 text-sm leading-relaxed text-emerald-100/90">
                   You have collected all {progress.totalClues} available clues
                   for <strong>{mission.title}</strong>. Your evidence locker is
-                  ready for the next puzzle stage in CTRL+HER.
+                  ready for the Not Okay puzzle stage.
                 </p>
               </div>
             </div>
 
-            <span className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-600/20 px-4 py-2 text-xs font-semibold text-emerald-200">
-              <CheckCircle2 className="h-4 w-4" />
-              Ready for CTRL+HER Puzzles
-            </span>
+            <Link
+              href={`/play/${mission.id}/puzzles`}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-emerald-400/50 bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300"
+            >
+              <span>Proceed to Verification Puzzles</span>
+              <ArrowRight className="h-4 w-4" />
+            </Link>
           </div>
         </div>
       )}
@@ -153,15 +158,15 @@ export function InvestigationPanel({
             No evidence collected yet.
           </h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-400">
-            Explore EchoSpace, investigate suspicious activity, and collect
-            evidence to uncover what is happening.
+            Explore the Not Okay social feed, investigate suspicious activity,
+            and collect evidence to uncover what is happening.
           </p>
           <button
             type="button"
             onClick={onReturnToFeed}
-            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-violet-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+            className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#5B3765] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#9E6899] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE]"
           >
-            Return to EchoSpace Feed
+            Return to Simulation Feed
           </button>
         </div>
       ) : (

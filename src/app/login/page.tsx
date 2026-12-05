@@ -1,9 +1,18 @@
 import { Suspense } from "react";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { LoginForm } from "@/components/auth/LoginForm";
 import { LogoutButton } from "@/components/auth/LogoutButton";
-import { getAuthContext } from "@/lib/auth/session";
+import { SiteFooter } from "@/components/ui/SiteFooter";
+import { SiteHeader } from "@/components/ui/SiteHeader";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
+import { getAuthContext } from "@/lib/auth/session";
+
+export const metadata: Metadata = {
+  title: "Sign In",
+  description:
+    "Sign in to Not Okay or preview Mission 01 as a guest explorer.",
+};
 
 async function LoginContent({
   searchParams,
@@ -13,6 +22,8 @@ async function LoginContent({
   const params = await searchParams;
   const rawNext = typeof params.next === "string" ? params.next : null;
   const nextPath = rawNext ? sanitizeRedirectPath(rawNext, "/dashboard") : null;
+  const callbackError =
+    typeof params.error === "string" ? params.error : null;
 
   let existingPlayer: {
     displayName: string;
@@ -32,45 +43,43 @@ async function LoginContent({
       };
     }
   } catch {
-    // Allow login form to render even if profile provisioning or DB schema check fails
+    // Allow login form to render cleanly even if DB schema check fails
   }
 
   return (
-    <div className="flex w-full max-w-md flex-col items-center gap-4">
+    <div className="flex w-full max-w-4xl flex-col items-center gap-4">
       {existingPlayer && (
-        <div className="w-full rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-100">
-          <div className="flex items-center justify-between gap-3">
+        <div className="w-full rounded-2xl border border-[#D6A8C4] bg-[#F7EDF3] p-4 text-xs text-[#38263D]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-semibold text-white">
-                Already signed in as{" "}
+              <p className="font-semibold text-[#5B3765]">
+                Currently signed in as{" "}
                 {existingPlayer.displayName || existingPlayer.email || "Player"}
               </p>
-              <p className="mt-0.5 text-emerald-200/80">
+              <p className="mt-0.5 text-[#817382]">
                 Role: {existingPlayer.role}
               </p>
             </div>
-            <LogoutButton />
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link
-              href="/dashboard"
-              className="rounded-lg bg-emerald-600 px-3 py-1.5 font-medium text-white hover:bg-emerald-500"
-            >
-              Open Dashboard
-            </Link>
-            {existingPlayer.role === "admin" && (
+            <div className="flex flex-wrap items-center gap-2">
               <Link
-                href="/admin"
-                className="rounded-lg border border-emerald-400/40 px-3 py-1.5 font-medium text-emerald-100 hover:bg-emerald-500/20"
+                href="/dashboard"
+                className="rounded-xl bg-[#5B3765] px-3.5 py-1.5 font-semibold text-white hover:bg-[#9E6899]"
               >
-                Open Admin Console
+                Open Dashboard
               </Link>
-            )}
+              <Link
+                href="/cases"
+                className="rounded-xl border border-[#D6A8C4] bg-white px-3.5 py-1.5 font-semibold text-[#5B3765] hover:bg-[#F3CCDE]/40"
+              >
+                Missions
+              </Link>
+              <LogoutButton className="inline-flex items-center gap-1.5 rounded-xl border border-[#EADCE7] bg-white px-3 py-1.5 text-xs font-semibold text-[#5B3765] hover:bg-[#F3CCDE]/40" />
+            </div>
           </div>
         </div>
       )}
 
-      <LoginForm nextPath={nextPath} />
+      <LoginForm nextPath={nextPath} callbackError={callbackError} />
     </div>
   );
 }
@@ -81,14 +90,20 @@ export default function LoginPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
-      <Suspense
-        fallback={
-          <div className="text-sm text-slate-400">Loading sign-in form...</div>
-        }
-      >
-        <LoginContent searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <div className="flex min-h-screen flex-col bg-[#FBF7FA] text-[#38263D]">
+      <SiteHeader />
+      <main className="flex flex-1 items-center justify-center px-4 py-12">
+        <Suspense
+          fallback={
+            <div className="text-sm text-[#817382]">
+              Loading sign-in form...
+            </div>
+          }
+        >
+          <LoginContent searchParams={searchParams} />
+        </Suspense>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

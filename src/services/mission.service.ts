@@ -1,4 +1,4 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { and, asc, eq } from "drizzle-orm";
 import {
   getAllMissions,
   getMissionById,
@@ -7,8 +7,19 @@ import {
 } from "../features/echo/services/scenario.service";
 import type { EchoMission, PublicEchoMission } from "../features/echo/types/echo.types";
 import { GUEST_ACCESS_POLICY } from "../lib/auth/session";
+import { classifyDatabaseError, getDb, type AppDatabase } from "../lib/db";
+import {
+  assertTrustedPlayerMutationTx,
+  DomainMutationError,
+} from "../lib/db/game-mutations";
+import { isValidUuid } from "../lib/db/profile-repository";
+import {
+  missions as missionsTable,
+  playerMissionProgress,
+  type PlayerMissionProgressRecord,
+} from "../lib/db/schema";
 import { getServerPuzzlesByMission } from "../lib/scoring/puzzle-registry";
-import type { Database, MissionProgressStatus } from "../types/database";
+import type { MissionProgressStatus } from "../types/database";
 
 export const MISSION_ORDER = ["mission-01", "mission-02", "mission-03"] as const;
 
@@ -40,35 +51,60 @@ export interface MissionDetailPayload extends MissionOverviewItem {
   investigationObjectives: string[];
 }
 
-type MissionProgressRow =
-  Database["public"]["Tables"]["player_mission_progress"]["Row"];
+export interface MissionAccessOptions {
+  isGuest?: boolean;
+}
+
+export type MissionServiceResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; code: string; message: string; status: number };
 
 export function resolveMission(idOrSlug: string): EchoMission | null {
   if (!idOrSlug) return null;
   return getMissionById(idOrSlug) ?? getMissionBySlug(idOrSlug);
 }
 
+/**
+ * Loads mission progress rows for an authenticated player from Neon PostgreSQL.
+ */
 export async function getMissionAccessMap(
-  supabase: SupabaseClient<Database>,
-  userId: string | null
-): Promise<Map<string, MissionProgressRow>> {
-  if (!userId) return new Map();
+  userId: string | null,
+  db: AppDatabase = getDb()
+): Promise<Map<string, PlayerMissionProgressRecord>> {
+  if (!userId || !isValidUuid(userId)) return new Map();
 
-  const { data } = await supabase
-    .from("player_mission_progress")
-    .select("*")
-    .eq("user_id", userId);
+  try {
+    const rows = await db
+      .select()
+      .from(playerMissionProgress)
+      .where(eq(playerMissionProgress.userId, userId));
 
-  const rows = (data ?? []) as MissionProgressRow[];
-  return new Map(rows.map((r) => [r.mission_id, r]));
+    return new Map(rows.map((r) => [r.missionId, r]));
+  } catch (err) {
+    const classified = classifyDatabaseError(err);
+    throw new Error(`Failed to load mission access (${classified.code}).`);
+  }
 }
 
 export function isMissionAccessibleForPlayer(
   missionId: string,
   userId: string | null,
-  progressMap: ReadonlyMap<string, MissionProgressRow>
-): { accessible: boolean; status: MissionProgressStatus; unlockRequirement: string | null } {
-  if (!userId) {
+  progressMap: ReadonlyMap<string, PlayerMissionProgressRecord>,
+  options?: MissionAccessOptions
+): {
+  accessible: boolean;
+  status: MissionProgressStatus;
+  unlockRequirement: string | null;
+} {
+  if (!getMissionById(missionId)) {
+    return {
+      accessible: false,
+      status: "locked",
+      unlockRequirement: "Mission not found.",
+    };
+  }
+
+  if (!userId || options?.isGuest) {
     const allowedForGuest =
       GUEST_ACCESS_POLICY.allowedMissionIds.includes(missionId);
     return {
@@ -76,20 +112,32 @@ export function isMissionAccessibleForPlayer(
       status: allowedForGuest ? "unlocked" : "locked",
       unlockRequirement: allowedForGuest
         ? null
-        : "Sign in and complete the previous mission to unlock.",
+        : "Sign in with a registered account and complete the previous mission to unlock.",
     };
   }
 
   const existing = progressMap.get(missionId);
-  if (existing && existing.status !== "locked") {
+  const prereqId = PREREQUISITE_MISSION[missionId] ?? null;
+
+  if (existing) {
+    if (existing.status === "locked") {
+      const prereqMission = prereqId ? getMissionById(prereqId) : null;
+      return {
+        accessible: false,
+        status: "locked",
+        unlockRequirement: prereqId
+          ? `Complete ${prereqMission?.title ?? prereqId} to unlock.`
+          : "This mission is currently locked.",
+      };
+    }
+
     return {
       accessible: true,
-      status: existing.status,
+      status: existing.status as MissionProgressStatus,
       unlockRequirement: null,
     };
   }
 
-  const prereqId = PREREQUISITE_MISSION[missionId] ?? null;
   if (!prereqId) {
     return {
       accessible: true,
@@ -115,15 +163,53 @@ export function isMissionAccessibleForPlayer(
   };
 }
 
-export async function listMissionsForPlayer(
-  supabase: SupabaseClient<Database>,
-  userId: string | null
-): Promise<MissionOverviewItem[]> {
-  const progressMap = await getMissionAccessMap(supabase, userId);
+/**
+ * Resolves ordered mission definitions combining Neon `missions` catalog rows
+ * (preserving sort order and relational existence) with static narrative data.
+ */
+async function loadOrderedMissions(db: AppDatabase): Promise<EchoMission[]> {
+  try {
+    const catalogRows = await db
+      .select({ id: missionsTable.id })
+      .from(missionsTable)
+      .orderBy(asc(missionsTable.sortOrder));
 
-  return getAllMissions().map((mission) => {
-    const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
-    const row = progressMap.get(mission.id);
+    if (catalogRows.length > 0) {
+      const mapped = catalogRows
+        .map((row) => getMissionById(row.id))
+        .filter((m): m is EchoMission => Boolean(m));
+      if (mapped.length > 0) {
+        return mapped;
+      }
+    }
+  } catch (err) {
+    const classified = classifyDatabaseError(err);
+    throw new Error(`Failed to load mission catalog (${classified.code}).`);
+  }
+
+  return [...getAllMissions()];
+}
+
+export async function listMissionsForPlayer(
+  userId: string | null,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
+): Promise<MissionOverviewItem[]> {
+  const [orderedMissions, progressMap] = await Promise.all([
+    loadOrderedMissions(db),
+    !userId || options?.isGuest
+      ? Promise.resolve(new Map<string, PlayerMissionProgressRecord>())
+      : getMissionAccessMap(userId, db),
+  ]);
+
+  return orderedMissions.map((mission) => {
+    const access = isMissionAccessibleForPlayer(
+      mission.id,
+      userId,
+      progressMap,
+      options
+    );
+    const row = options?.isGuest ? undefined : progressMap.get(mission.id);
     return {
       id: mission.id,
       slug: mission.slug,
@@ -141,14 +227,11 @@ export async function listMissionsForPlayer(
   });
 }
 
-export type MissionServiceResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; code: string; message: string; status: number };
-
 export async function getMissionDetailForPlayer(
   idOrSlug: string,
-  supabase: SupabaseClient<Database>,
-  userId: string | null
+  userId: string | null,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<MissionServiceResult<MissionDetailPayload>> {
   const mission = resolveMission(idOrSlug);
   if (!mission) {
@@ -160,8 +243,16 @@ export async function getMissionDetailForPlayer(
     };
   }
 
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
+  const progressMap =
+    !userId || options?.isGuest
+      ? new Map<string, PlayerMissionProgressRecord>()
+      : await getMissionAccessMap(userId, db);
+  const access = isMissionAccessibleForPlayer(
+    mission.id,
+    userId,
+    progressMap,
+    options
+  );
 
   if (!access.accessible) {
     return {
@@ -172,7 +263,7 @@ export async function getMissionDetailForPlayer(
     };
   }
 
-  const row = progressMap.get(mission.id);
+  const row = options?.isGuest ? undefined : progressMap.get(mission.id);
   return {
     ok: true,
     data: {
@@ -200,8 +291,9 @@ export async function getMissionDetailForPlayer(
 
 export async function getAuthorizedScenarioForPlayer(
   idOrSlug: string,
-  supabase: SupabaseClient<Database>,
-  userId: string | null
+  userId: string | null,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<MissionServiceResult<PublicEchoMission>> {
   const mission = resolveMission(idOrSlug);
   if (!mission) {
@@ -213,8 +305,16 @@ export async function getAuthorizedScenarioForPlayer(
     };
   }
 
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const access = isMissionAccessibleForPlayer(mission.id, userId, progressMap);
+  const progressMap =
+    !userId || options?.isGuest
+      ? new Map<string, PlayerMissionProgressRecord>()
+      : await getMissionAccessMap(userId, db);
+  const access = isMissionAccessibleForPlayer(
+    mission.id,
+    userId,
+    progressMap,
+    options
+  );
 
   if (!access.accessible) {
     return {
@@ -233,8 +333,9 @@ export async function getAuthorizedScenarioForPlayer(
 
 export async function unlockMissionForPlayer(
   idOrSlug: string,
-  supabase: SupabaseClient<Database>,
-  userId: string
+  userId: string,
+  options?: MissionAccessOptions,
+  db: AppDatabase = getDb()
 ): Promise<
   MissionServiceResult<{
     missionId: string;
@@ -242,6 +343,15 @@ export async function unlockMissionForPlayer(
     alreadyUnlocked: boolean;
   }>
 > {
+  if (options?.isGuest) {
+    return {
+      ok: false,
+      code: "GUEST_FORBIDDEN",
+      message: "Guest accounts cannot unlock additional missions.",
+      status: 403,
+    };
+  }
+
   const mission = resolveMission(idOrSlug);
   if (!mission) {
     return {
@@ -252,43 +362,89 @@ export async function unlockMissionForPlayer(
     };
   }
 
-  const progressMap = await getMissionAccessMap(supabase, userId);
-  const existing = progressMap.get(mission.id);
-  if (existing && existing.status !== "locked") {
-    return {
-      ok: true,
-      data: {
-        missionId: mission.id,
-        status: existing.status,
-        alreadyUnlocked: true,
-      },
-    };
-  }
-
   const prereqId = PREREQUISITE_MISSION[mission.id] ?? null;
-  if (prereqId) {
-    const prereqRow = progressMap.get(prereqId);
-    if (prereqRow?.status !== "completed") {
-      const prereqMission = getMissionById(prereqId);
+
+  try {
+    const result = await db.transaction(async (tx) => {
+      await assertTrustedPlayerMutationTx(tx, userId);
+
+      const [existing] = await tx
+        .select()
+        .from(playerMissionProgress)
+        .where(
+          and(
+            eq(playerMissionProgress.userId, userId),
+            eq(playerMissionProgress.missionId, mission.id)
+          )
+        )
+        .limit(1);
+
+      if (existing && existing.status !== "locked") {
+        return {
+          missionId: mission.id,
+          status: existing.status as MissionProgressStatus,
+          alreadyUnlocked: true,
+        };
+      }
+
+      if (prereqId) {
+        const [prereqRow] = await tx
+          .select({ status: playerMissionProgress.status })
+          .from(playerMissionProgress)
+          .where(
+            and(
+              eq(playerMissionProgress.userId, userId),
+              eq(playerMissionProgress.missionId, prereqId)
+            )
+          )
+          .limit(1);
+
+        if (prereqRow?.status !== "completed") {
+          const prereqMission = getMissionById(prereqId);
+          throw new DomainMutationError(
+            "PREREQUISITE_NOT_MET",
+            `Complete ${prereqMission?.title ?? prereqId} before unlocking ${mission.title}.`,
+            403
+          );
+        }
+      }
+
+      await tx
+        .insert(playerMissionProgress)
+        .values({
+          userId,
+          missionId: mission.id,
+          status: "unlocked",
+        })
+        .onConflictDoUpdate({
+          target: [
+            playerMissionProgress.userId,
+            playerMissionProgress.missionId,
+          ],
+          set: {
+            status: "unlocked",
+            updatedAt: new Date().toISOString(),
+          },
+          setWhere: eq(playerMissionProgress.status, "locked"),
+        });
+
+      return {
+        missionId: mission.id,
+        status: "unlocked" as MissionProgressStatus,
+        alreadyUnlocked: false,
+      };
+    });
+
+    return { ok: true, data: result };
+  } catch (err) {
+    if (err instanceof DomainMutationError) {
       return {
         ok: false,
-        code: "PREREQUISITE_NOT_MET",
-        message: `Complete ${prereqMission?.title ?? prereqId} before unlocking ${mission.title}.`,
-        status: 403,
+        code: err.code,
+        message: err.message,
+        status: err.status,
       };
     }
-  }
-
-  const { error } = await supabase.from("player_mission_progress").upsert(
-    {
-      user_id: userId,
-      mission_id: mission.id,
-      status: "unlocked",
-    },
-    { onConflict: "user_id,mission_id" }
-  );
-
-  if (error) {
     return {
       ok: false,
       code: "UNLOCK_FAILED",
@@ -296,13 +452,4 @@ export async function unlockMissionForPlayer(
       status: 500,
     };
   }
-
-  return {
-    ok: true,
-    data: {
-      missionId: mission.id,
-      status: "unlocked",
-      alreadyUnlocked: false,
-    },
-  };
 }

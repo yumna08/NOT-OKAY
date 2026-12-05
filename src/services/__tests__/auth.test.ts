@@ -612,4 +612,119 @@ describe("Phase 1 authentication handlers, sessions & RBAC integration", () => {
     assert.equal(sanitizeRedirectPath("/dashboard\r\nLocation: evil"), "/dashboard");
     assert.equal(sanitizeRedirectPath("/dashboard?tab=cases"), "/dashboard?tab=cases");
   });
+
+  it("classifies registration edge cases accurately and establishes guest session when anonymous auth is enabled", async () => {
+    clearRateLimitBucketsForTests();
+    const store = createSeededStore();
+    const adminClient = createRlsMockSupabase(store, null, { isServiceRole: true });
+    const dbClient = createRlsMockSupabase(store, "edge-user") as unknown as ServerSupabaseClient;
+
+    const authState: MockAuthState = {
+      currentUser: null,
+      sessionActive: false,
+      signOutCalls: 0,
+    };
+
+    // 1. Mismatched confirmPassword rejected cleanly
+    const mismatchRes = await handleRegisterPost(
+      new Request("https://app.test/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "valid@gmail.com",
+          password: "StrongPassword123!",
+          confirmPassword: "DifferentPassword123!",
+        }),
+      }),
+      { createSupabase: () => createAuthMockClient(dbClient, authState), adminClient }
+    );
+    assert.equal(mismatchRes.status, 400);
+    assert.equal((await mismatchRes.json()).error.code, "VALIDATION_ERROR");
+
+    // 2. Supabase email rate limit -> 429 RATE_LIMITED
+    authState.signUpResult = {
+      data: { user: null, session: null },
+      error: { code: "over_email_send_rate_limit", status: 429, message: "rate limit" },
+    };
+    const rateRes = await handleRegisterPost(
+      new Request("https://app.test/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "valid2@gmail.com",
+          password: "StrongPassword123!",
+          confirmPassword: "StrongPassword123!",
+        }),
+      }),
+      { createSupabase: () => createAuthMockClient(dbClient, authState), adminClient }
+    );
+    assert.equal(rateRes.status, 429);
+    const rateJson = await rateRes.json();
+    assert.equal(rateJson.error.code, "RATE_LIMITED");
+    assert.match(rateJson.error.message, /guest/i);
+
+    // 3. Invalid email rejected upstream -> 400 with helpful guidance
+    authState.signUpResult = {
+      data: { user: null, session: null },
+      error: { code: "email_address_invalid", status: 400, message: "invalid email" },
+    };
+    const badEmailRes = await handleRegisterPost(
+      new Request("https://app.test/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "invalid@example.com",
+          password: "StrongPassword123!",
+        }),
+      }),
+      { createSupabase: () => createAuthMockClient(dbClient, authState), adminClient }
+    );
+    assert.equal(badEmailRes.status, 400);
+    assert.equal((await badEmailRes.json()).error.code, "REGISTRATION_FAILED");
+
+    // 4. Obfuscated duplicate email (identities: [], session: null) -> 409 conflict
+    authState.signUpResult = {
+      data: {
+        user: {
+          id: "dup-obfuscated",
+          email: "existing@gmail.com",
+          is_anonymous: false,
+          identities: [],
+          user_metadata: {},
+        } as unknown as User,
+        session: null,
+      },
+      error: null,
+    };
+    const dupObfRes = await handleRegisterPost(
+      new Request("https://app.test/api/auth/register", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "existing@gmail.com",
+          password: "StrongPassword123!",
+        }),
+      }),
+      { createSupabase: () => createAuthMockClient(dbClient, authState), adminClient }
+    );
+    assert.equal(dupObfRes.status, 409);
+    assert.equal((await dupObfRes.json()).error.code, "REGISTRATION_FAILED");
+
+    // 5. Guest session succeeds when Supabase anonymous auth is enabled -> 201
+    authState.signInAnonResult = {
+      data: {
+        user: { id: "anon-99", is_anonymous: true, user_metadata: { is_guest: true } } as unknown as User,
+        session: { access_token: "anon-tok" },
+      },
+      error: null,
+    };
+    const guestOk = await handleGuestPost(
+      new Request("https://app.test/api/auth/guest", { method: "POST" }),
+      { createSupabase: () => createAuthMockClient(dbClient, authState), adminClient }
+    );
+    assert.equal(guestOk.status, 201);
+    const guestJson = await guestOk.json();
+    assert.equal(guestJson.data.user.isGuest, true);
+    assert.deepEqual(guestJson.data.guestPolicy.allowedMissionIds, ["mission-01"]);
+  });
 });

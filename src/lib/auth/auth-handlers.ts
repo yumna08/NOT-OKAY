@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getAllMissions } from "../../features/echo/services/scenario.service";
 import type { Database } from "../../types/database";
+import type { AppDatabase } from "../db";
 import { apiError, apiOk, parseJsonBody } from "../validation/api-response";
 import { checkRateLimit, getRateLimitKey } from "../validation/rate-limit";
 import { loginSchema, registerSchema } from "../validation/schemas";
@@ -14,7 +15,85 @@ import {
 
 export interface AuthRouteDeps {
   createSupabase: () => Promise<ServerSupabaseClient> | ServerSupabaseClient;
+  db?: AppDatabase;
   adminClient?: SupabaseClient<Database>;
+}
+
+function buildEmailRedirectUrl(request: Request): string | undefined {
+  try {
+    const parsed = new URL(request.url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return new URL("/api/auth/callback?next=/dashboard", parsed.origin).toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function classifySignUpError(error: {
+  status?: number;
+  code?: string;
+}): { code: string; message: string; status: number } {
+  if (error.status === 429 || error.code === "over_email_send_rate_limit") {
+    return {
+      code: "RATE_LIMITED",
+      message:
+        "Too many confirmation emails have been sent recently by the authentication provider. Please wait a few minutes before retrying, or try Mission 01 as a guest.",
+      status: 429,
+    };
+  }
+
+  if (error.code === "user_already_exists") {
+    return {
+      code: "REGISTRATION_FAILED",
+      message:
+        "An account with this email address already exists. Please sign in instead.",
+      status: 400,
+    };
+  }
+
+  if (error.code === "email_address_invalid") {
+    return {
+      code: "REGISTRATION_FAILED",
+      message:
+        "Please enter a valid, real email address so we can send your confirmation link.",
+      status: 400,
+    };
+  }
+
+  if (error.code === "weak_password") {
+    return {
+      code: "REGISTRATION_FAILED",
+      message:
+        "Password is too weak. Choose at least 8 characters combining letters and numbers.",
+      status: 400,
+    };
+  }
+
+  if (error.code === "signup_disabled") {
+    return {
+      code: "REGISTRATION_FAILED",
+      message:
+        "Account registration is currently disabled by the project administrator.",
+      status: 403,
+    };
+  }
+
+  if (error.status && error.status >= 400 && error.status < 500) {
+    return {
+      code: "REGISTRATION_FAILED",
+      message: "Unable to complete registration with the provided details.",
+      status: 400,
+    };
+  }
+
+  return {
+    code: "REGISTRATION_FAILED",
+    message:
+      "Registration service is temporarily unavailable. Please try again shortly.",
+    status: 500,
+  };
 }
 
 export async function handleRegisterPost(
@@ -37,11 +116,13 @@ export async function handleRegisterPost(
 
     const { email, password, displayName } = parsed.data;
     const supabase = await deps.createSupabase();
+    const emailRedirectTo = buildEmailRedirectUrl(request);
 
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        ...(emailRedirectTo ? { emailRedirectTo } : {}),
         data: {
           display_name: displayName ?? "",
           is_guest: false,
@@ -50,13 +131,8 @@ export async function handleRegisterPost(
     });
 
     if (error) {
-      const status =
-        error.status && error.status >= 400 && error.status < 500 ? 400 : 500;
-      return apiError(
-        "REGISTRATION_FAILED",
-        "Unable to complete registration with the provided details.",
-        status
-      );
+      const classified = classifySignUpError(error);
+      return apiError(classified.code, classified.message, classified.status);
     }
 
     if (data.user && data.session) {
@@ -64,7 +140,7 @@ export async function handleRegisterPost(
         const player = await ensurePlayerProfile(
           supabase,
           data.user,
-          deps.adminClient
+          deps.db ?? deps.adminClient
         );
         return apiOk(
           {
@@ -84,15 +160,34 @@ export async function handleRegisterPost(
       }
     }
 
+    // Supabase returns an obfuscated user with empty identities array when email already exists and confirmation is enabled.
+    if (
+      data.user &&
+      Array.isArray(data.user.identities) &&
+      data.user.identities.length === 0
+    ) {
+      return apiError(
+        "REGISTRATION_FAILED",
+        "An account with this email address already exists. Sign in or check your inbox for an earlier confirmation link.",
+        409
+      );
+    }
+
+    if (!data.user) {
+      return apiError(
+        "REGISTRATION_FAILED",
+        "Registration could not be completed. Please try again.",
+        500
+      );
+    }
+
     return apiOk(
       {
-        user: data.user
-          ? {
-              id: data.user.id,
-              email: data.user.email ?? null,
-              displayName: displayName ?? "",
-            }
-          : null,
+        user: {
+          id: data.user.id,
+          email: data.user.email ?? null,
+          displayName: displayName ?? "",
+        },
         sessionEstablished: false,
         requiresEmailConfirmation: true,
       },
@@ -155,7 +250,7 @@ export async function handleLoginPost(
       const player = await ensurePlayerProfile(
         supabase,
         data.user,
-        deps.adminClient
+        deps.db ?? deps.adminClient
       );
       return apiOk({
         user: player,
@@ -241,7 +336,7 @@ export async function handleGuestPost(
 export async function handleSessionGet(deps: AuthRouteDeps): Promise<Response> {
   try {
     const supabase = await deps.createSupabase();
-    const ctx = await resolveAuthContext(supabase, deps.adminClient);
+    const ctx = await resolveAuthContext(supabase, deps.db ?? deps.adminClient);
 
     if (!ctx.isAuthenticated) {
       return apiOk({
@@ -266,7 +361,7 @@ export async function handleAdminStatusGet(
 ): Promise<Response> {
   try {
     const supabase = await deps.createSupabase();
-    const ctx = await resolveAuthContext(supabase, deps.adminClient);
+    const ctx = await resolveAuthContext(supabase, deps.db ?? deps.adminClient);
     const authResult = authorizeAdmin(ctx);
     if (!authResult.ok) return authResult.response;
 

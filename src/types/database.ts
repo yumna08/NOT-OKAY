@@ -189,7 +189,89 @@ export interface Database {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      rpc_unlock_mission: {
+        Args: {
+          p_user_id: string;
+          p_mission_id: string;
+          p_prereq_mission_id?: string | null;
+        };
+        Returns: Array<{
+          mission_id: string;
+          status: string;
+          already_unlocked: boolean;
+        }>;
+      };
+      rpc_record_clue_discovery: {
+        Args: {
+          p_user_id: string;
+          p_mission_id: string;
+          p_clue_id: string;
+          p_source_type: string;
+          p_source_id: string;
+          p_total_mission_clues: number;
+          p_clue_points?: number;
+          p_completion_bonus?: number;
+        };
+        Returns: Array<{
+          status: string;
+          discovered_at: string;
+          mission_score: number;
+          total_score: number;
+        }>;
+      };
+      rpc_record_puzzle_hint: {
+        Args: {
+          p_user_id: string;
+          p_mission_id: string;
+          p_puzzle_id: string;
+          p_hint_index: number;
+        };
+        Returns: Array<{
+          already_used: boolean;
+          used_count: number;
+        }>;
+      };
+      rpc_record_puzzle_submission: {
+        Args: {
+          p_user_id: string;
+          p_mission_id: string;
+          p_puzzle_id: string;
+          p_submitted_answer: Json;
+          p_is_correct: boolean;
+          p_max_points: number;
+          p_hint_penalty: number;
+          p_min_solve_points: number;
+          p_total_mission_clues: number;
+          p_clue_points?: number;
+          p_completion_bonus?: number;
+        };
+        Returns: Array<{
+          already_solved: boolean;
+          points_awarded: number;
+          total_score: number;
+          attempt_count: number;
+        }>;
+      };
+      rpc_complete_mission: {
+        Args: {
+          p_user_id: string;
+          p_mission_id: string;
+          p_required_clue_count: number;
+          p_required_puzzle_ids: string[];
+          p_next_mission_id?: string | null;
+          p_clue_points?: number;
+          p_completion_bonus?: number;
+        };
+        Returns: Array<{
+          already_completed: boolean;
+          bonus_awarded: number;
+          mission_score: number;
+          total_score: number;
+          unlocked_next_mission_id: string | null;
+        }>;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

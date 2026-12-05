@@ -1,5 +1,7 @@
 import { Suspense } from "react";
 import { RegisterForm } from "@/components/auth/RegisterForm";
+import { SiteFooter } from "@/components/ui/SiteFooter";
+import { SiteHeader } from "@/components/ui/SiteHeader";
 import { sanitizeRedirectPath } from "@/lib/auth/redirects";
 
 async function RegisterContent({
@@ -19,16 +21,20 @@ export default function RegisterPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4 py-12 text-slate-100">
-      <Suspense
-        fallback={
-          <div className="text-sm text-slate-400">
-            Loading registration form...
-          </div>
-        }
-      >
-        <RegisterContent searchParams={searchParams} />
-      </Suspense>
-    </main>
+    <div className="flex min-h-screen flex-col bg-[#FBF7FA] text-[#38263D]">
+      <SiteHeader />
+      <main className="flex flex-1 items-center justify-center px-4 py-12">
+        <Suspense
+          fallback={
+            <div className="text-sm text-[#817382]">
+              Loading registration form...
+            </div>
+          }
+        >
+          <RegisterContent searchParams={searchParams} />
+        </Suspense>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }
