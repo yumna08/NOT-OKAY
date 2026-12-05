@@ -22,11 +22,37 @@ export async function proxy(request: NextRequest) {
 
     const { data } = await supabase.auth.getClaims()
     const path = request.nextUrl.pathname
-    const isPrivate = path.startsWith('/dashboard') || path.startsWith('/admin')
+    const isDashboard = path.startsWith('/dashboard')
+    const isAdmin = path.startsWith('/admin')
 
-    if (isPrivate && !data?.claims) {
-        return NextResponse.redirect(new URL('/login', request.url))
+    if ((isDashboard || isAdmin) && !data?.claims) {
+        const loginUrl = new URL('/login', request.url)
+        loginUrl.searchParams.set('next', path)
+        return NextResponse.redirect(loginUrl)
     }
+
+    // Privileged /admin page access verifies live session validity via getUser()
+    // so revoked or disabled sessions cannot bypass via cached JWT claims.
+    // All future /api/admin/* handlers must still enforce requireAdmin().
+    if (isAdmin && data?.claims?.sub) {
+        const { data: userData, error: userError } = await supabase.auth.getUser()
+        if (userError || !userData.user) {
+            const loginUrl = new URL('/login', request.url)
+            loginUrl.searchParams.set('next', path)
+            return NextResponse.redirect(loginUrl)
+        }
+
+        const { data: profile, error: profileError } = await supabase
+            .from('player_profiles')
+            .select('role, is_guest')
+            .eq('id', userData.user.id)
+            .maybeSingle()
+
+        if (profileError || !profile || profile.is_guest || profile.role !== 'admin') {
+            return NextResponse.redirect(new URL('/dashboard', request.url))
+        }
+    }
+
     return response
 }
 

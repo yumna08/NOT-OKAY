@@ -1,5 +1,6 @@
-import type { User } from "@supabase/supabase-js";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Database, PlayerRole } from "../../types/database";
+import { createAdminClient } from "../supabase/admin";
 import { createClient } from "../supabase/server";
 import { apiError } from "../validation/api-response";
 
@@ -41,62 +42,167 @@ export type AuthContext =
 
 type PlayerProfileRow = Database["public"]["Tables"]["player_profiles"]["Row"];
 
-async function ensurePlayerProfile(
-  supabase: ServerSupabaseClient,
-  user: User
+export function parseGuestMetadataFlag(value: unknown): boolean {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    return value.trim().toLowerCase() === "true";
+  }
+  return false;
+}
+
+function buildAuthenticatedPlayer(
+  user: User,
+  row: PlayerProfileRow
+): AuthenticatedPlayer {
+  const isAnonymous = Boolean(user.is_anonymous);
+  const isGuest = isAnonymous ? true : row.is_guest;
+  return {
+    id: row.id,
+    email: user.email ?? null,
+    displayName: row.display_name,
+    role: isGuest ? "player" : row.role,
+    isGuest,
+    totalScore: row.total_score,
+  };
+}
+
+async function ensureInitialMission01(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  adminClient?: SupabaseClient<Database>
+): Promise<void> {
+  const { data: existingMission, error: selectError } = await supabase
+    .from("player_mission_progress")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("mission_id", "mission-01")
+    .maybeSingle();
+
+  if (selectError) {
+    throw new Error(
+      `Failed to verify initial mission progress: ${selectError.message}`
+    );
+  }
+
+  if (existingMission) {
+    return;
+  }
+
+  const admin = adminClient ?? createAdminClient();
+  const { error: unlockError } = await admin
+    .from("player_mission_progress")
+    .insert({
+      user_id: userId,
+      mission_id: "mission-01",
+      status: "unlocked",
+    });
+
+  if (unlockError && unlockError.code !== "23505") {
+    throw new Error(
+      `Failed to unlock initial mission: ${unlockError.message}`
+    );
+  }
+}
+
+export async function ensurePlayerProfile(
+  supabase: SupabaseClient<Database>,
+  user: User,
+  adminClient?: SupabaseClient<Database>
 ): Promise<AuthenticatedPlayer> {
-  const { data: existing } = await supabase
+  const isAnonymous = Boolean(user.is_anonymous);
+  const { data: existing, error: selectError } = await supabase
     .from("player_profiles")
     .select("*")
     .eq("id", user.id)
     .maybeSingle();
 
+  if (selectError) {
+    throw new Error(`Failed to load player profile: ${selectError.message}`);
+  }
+
   const row = existing as PlayerProfileRow | null;
   if (row) {
-    return {
-      id: row.id,
-      email: user.email ?? null,
-      displayName: row.display_name,
-      role: row.role,
-      isGuest: row.is_guest,
-      totalScore: row.total_score,
-    };
+    const player = buildAuthenticatedPlayer(user, row);
+    if (!player.isGuest) {
+      await ensureInitialMission01(supabase, user.id, adminClient);
+    }
+    return player;
   }
 
   const fallbackName =
     typeof user.user_metadata?.display_name === "string"
       ? user.user_metadata.display_name
       : "";
-  const isGuest =
-    Boolean(user.is_anonymous) || Boolean(user.user_metadata?.is_guest);
+  const initialGuest =
+    isAnonymous || parseGuestMetadataFlag(user.user_metadata?.is_guest);
 
-  const { data: inserted } = await supabase
+  const admin = adminClient ?? createAdminClient();
+  let created: PlayerProfileRow | null = null;
+
+  const { data: inserted, error: insertError } = await admin
     .from("player_profiles")
-    .upsert(
-      {
-        id: user.id,
-        display_name: fallbackName,
-        role: "player",
-        is_guest: isGuest,
-      },
-      { onConflict: "id" }
-    )
+    .insert({
+      id: user.id,
+      display_name: fallbackName,
+      role: "player",
+      is_guest: initialGuest,
+    })
     .select("*")
     .maybeSingle();
 
-  const created = inserted as PlayerProfileRow | null;
-  return {
-    id: user.id,
-    email: user.email ?? null,
-    displayName: created?.display_name ?? fallbackName,
-    role: created?.role ?? "player",
-    isGuest: created?.is_guest ?? isGuest,
-    totalScore: created?.total_score ?? 0,
-  };
+  if (insertError) {
+    if (insertError.code !== "23505") {
+      throw new Error(
+        `Failed to provision player profile: ${insertError.message}`
+      );
+    }
+
+    const { data: concurrentRow, error: refetchError } = await admin
+      .from("player_profiles")
+      .select("*")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (refetchError || !concurrentRow) {
+      throw new Error(
+        `Failed to load player profile after concurrent insert: ${
+          refetchError?.message ?? "profile not found"
+        }`
+      );
+    }
+
+    created = concurrentRow as PlayerProfileRow;
+  } else if (inserted) {
+    created = inserted as PlayerProfileRow;
+  } else {
+    throw new Error("Failed to provision player profile: unknown error");
+  }
+
+  const player = buildAuthenticatedPlayer(user, created);
+
+  if (!player.isGuest) {
+    const { error: unlockError } = await admin
+      .from("player_mission_progress")
+      .insert({
+        user_id: user.id,
+        mission_id: "mission-01",
+        status: "unlocked",
+      });
+
+    if (unlockError && unlockError.code !== "23505") {
+      throw new Error(
+        `Failed to unlock initial mission: ${unlockError.message}`
+      );
+    }
+  }
+
+  return player;
 }
 
-export async function getAuthContext(): Promise<AuthContext> {
-  const supabase = await createClient();
+export async function resolveAuthContext(
+  supabase: ServerSupabaseClient,
+  adminClient?: SupabaseClient<Database>
+): Promise<AuthContext> {
   const { data, error } = await supabase.auth.getUser();
 
   if (error || !data.user) {
@@ -108,7 +214,7 @@ export async function getAuthContext(): Promise<AuthContext> {
     };
   }
 
-  const player = await ensurePlayerProfile(supabase, data.user);
+  const player = await ensurePlayerProfile(supabase, data.user, adminClient);
   return {
     isAuthenticated: true,
     user: data.user,
@@ -117,9 +223,65 @@ export async function getAuthContext(): Promise<AuthContext> {
   };
 }
 
+export async function getAuthContext(): Promise<AuthContext> {
+  const supabase = await createClient();
+  return resolveAuthContext(supabase);
+}
+
 export type RequireAuthResult =
   | { ok: true; ctx: Extract<AuthContext, { isAuthenticated: true }> }
   | { ok: false; response: Response };
+
+export function isGuestContext(
+  ctx: Extract<AuthContext, { isAuthenticated: true }>
+): boolean {
+  return Boolean(ctx.player.isGuest || ctx.user.is_anonymous);
+}
+
+export function authorizeRegisteredPlayer(ctx: AuthContext): RequireAuthResult {
+  if (!ctx.isAuthenticated) {
+    return {
+      ok: false,
+      response: apiError(
+        "AUTH_REQUIRED",
+        "Authentication is required for this endpoint.",
+        401
+      ),
+    };
+  }
+
+  if (isGuestContext(ctx)) {
+    return {
+      ok: false,
+      response: apiError(
+        "GUEST_FORBIDDEN",
+        "Guest accounts cannot persist progress, unlock additional missions, or submit puzzles. Please sign in with a registered account.",
+        403,
+        { guestPolicy: GUEST_ACCESS_POLICY }
+      ),
+    };
+  }
+
+  return { ok: true, ctx };
+}
+
+export function authorizeAdmin(ctx: AuthContext): RequireAuthResult {
+  const registeredResult = authorizeRegisteredPlayer(ctx);
+  if (!registeredResult.ok) return registeredResult;
+
+  if (registeredResult.ctx.player.role !== "admin") {
+    return {
+      ok: false,
+      response: apiError(
+        "FORBIDDEN",
+        "Administrator privileges are required.",
+        403
+      ),
+    };
+  }
+
+  return registeredResult;
+}
 
 export async function requireAuth(): Promise<RequireAuthResult> {
   const ctx = await getAuthContext();
@@ -136,19 +298,12 @@ export async function requireAuth(): Promise<RequireAuthResult> {
   return { ok: true, ctx };
 }
 
-export async function requireAdmin(): Promise<RequireAuthResult> {
-  const authResult = await requireAuth();
-  if (!authResult.ok) return authResult;
+export async function requireRegisteredPlayer(): Promise<RequireAuthResult> {
+  const ctx = await getAuthContext();
+  return authorizeRegisteredPlayer(ctx);
+}
 
-  if (authResult.ctx.player.role !== "admin") {
-    return {
-      ok: false,
-      response: apiError(
-        "FORBIDDEN",
-        "Administrator privileges are required.",
-        403
-      ),
-    };
-  }
-  return authResult;
+export async function requireAdmin(): Promise<RequireAuthResult> {
+  const ctx = await getAuthContext();
+  return authorizeAdmin(ctx);
 }
