@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, CheckCircle2, ExternalLink, Radar } from "lucide-react";
 import type { DiscoveredClue, PublicClueLead } from "@/types/investigation";
@@ -30,76 +31,76 @@ export function FindTheCluePuzzle({
   const missingClueIds = puzzle.requiredClueIds.filter(
     (id) => !discoveredMap.has(id)
   );
+  const [inspectingClueId, setInspectingClueId] = useState<string | null>(null);
   const multiSelect = puzzle.questionType === "multi_select";
+  const inspectedClue = inspectingClueId
+    ? discoveredMap.get(inspectingClueId)
+    : null;
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-violet-500/30 bg-violet-500/10 p-4">
+      <div className="rounded-xl border border-[#63476A]/80 bg-[#160F1D]/85 p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-violet-200">
-            <Radar className="h-3.5 w-3.5" />
-            Required EchoSpace Evidence ({puzzle.requiredClueIds.length - missingClueIds.length}/
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D6A8C4]">
+            <Radar className="h-3.5 w-3.5 text-[#F3CCDE]" />
+            Evidence Chips ({puzzle.requiredClueIds.length - missingClueIds.length}/
             {puzzle.requiredClueIds.length})
-          </p>
+          </span>
 
-          <Link
-            href={`/play/${missionId}/simulation?section=investigation`}
-            className="inline-flex items-center gap-1 text-xs font-medium text-sky-300 hover:text-sky-200"
-          >
-            <span>Inspect in EchoSpace</span>
-            <ExternalLink className="h-3 w-3" />
-          </Link>
+          {missingClueIds.length > 0 && (
+            <Link
+              href={`/play/${missionId}/simulation?section=investigation`}
+              className="inline-flex items-center gap-1 font-mono text-[11px] text-[#F3CCDE] hover:text-white"
+            >
+              <span>Find in EchoSpace</span>
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+          )}
         </div>
 
-        <ul className="mt-3 space-y-2">
+        <div className="mt-2.5 flex flex-wrap gap-2">
           {puzzle.requiredClueIds.map((clueId) => {
             const collected = discoveredMap.get(clueId);
             const lead = leadMap.get(clueId);
+            const active = inspectingClueId === clueId;
+
             return (
-              <li
+              <button
                 key={clueId}
-                className={`rounded-lg border px-3 py-2.5 text-xs ${
+                type="button"
+                onClick={() =>
+                  setInspectingClueId((prev) => (prev === clueId ? null : clueId))
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
                   collected
-                    ? "border-emerald-500/30 bg-slate-950/75 text-slate-200"
-                    : "border-amber-500/30 bg-amber-500/5 text-amber-100"
+                    ? active
+                      ? "border-[#F3CCDE] bg-[#5B3765] text-[#FBF7FA]"
+                      : "border-emerald-400/45 bg-emerald-500/10 text-emerald-200 hover:border-emerald-300"
+                    : "border-amber-400/45 bg-amber-500/10 text-amber-200"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1.5 font-semibold text-white">
-                    {collected ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    ) : (
-                      <AlertCircle className="h-3.5 w-3.5 text-amber-300" />
-                    )}
-                    {lead?.title ?? clueId}
-                  </span>
-                  <span className="text-[11px] text-slate-400">
-                    {collected ? "Discovered" : "Not yet collected"}
-                  </span>
-                </div>
-                {collected && (
-                  <p className="mt-1.5 font-mono text-[11px] leading-relaxed text-emerald-200/90">
-                    {collected.evidence}
-                  </p>
+                {collected ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />
+                ) : (
+                  <AlertCircle className="h-3.5 w-3.5 text-amber-300" />
                 )}
-              </li>
+                <span>{lead?.title ?? clueId}</span>
+              </button>
             );
           })}
-        </ul>
+        </div>
 
-        {missingClueIds.length > 0 && (
-          <p className="mt-3 text-xs text-amber-200">
-            Collect the remaining {missingClueIds.length} required clue
-            {missingClueIds.length === 1 ? "" : "s"} in the EchoSpace simulation
-            before your answer can be validated.
+        {inspectedClue && (
+          <p className="mt-2.5 rounded-lg border border-[#63476A]/70 bg-[#211629] px-3 py-2 font-mono text-[11px] leading-relaxed text-[#F3CCDE]">
+            {inspectedClue.evidence}
           </p>
         )}
       </div>
 
-      <p className="text-xs font-medium text-sky-300">
+      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#BA88AE]">
         {multiSelect
-          ? "Using the evidence above, select all verified indicators:"
-          : "Using the evidence above, select the verified finding:"}
+          ? "Tap an evidence chip to inspect · Arm all verified signals"
+          : "Tap an evidence chip to inspect · Pick the verified signal"}
       </p>
 
       <ChoiceOptionList

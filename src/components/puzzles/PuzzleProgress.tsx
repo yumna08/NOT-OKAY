@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, Lock, Radar } from "lucide-react";
+import { Check, Lock, Sparkles } from "lucide-react";
 import { PUZZLE_KIND_LABELS, type PuzzleStageRecord } from "./types";
 
 interface PuzzleProgressProps {
@@ -14,8 +14,6 @@ interface PuzzleProgressProps {
 export function PuzzleProgress({
   stages,
   activeIndex,
-  discoveredCluesCount,
-  totalCluesCount,
   onSelectStage,
 }: PuzzleProgressProps) {
   const solvedCount = stages.filter((s) => s.alreadySolved).length;
@@ -24,28 +22,17 @@ export function PuzzleProgress({
 
   return (
     <section
-      aria-label="Puzzle stage progression"
-      className="rounded-2xl border border-slate-800/90 bg-slate-900/80 p-4 sm:p-5"
+      aria-label="Security vault lock progression"
+      className="rounded-2xl border border-[#63476A]/80 bg-[#211629]/95 p-4 shadow-[0_12px_36px_rgba(10,5,16,0.5)]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-            Escape Room Circuit
-          </p>
-          <p className="mt-0.5 text-sm font-semibold text-white">
-            {solvedCount} of {stages.length} Challenges Cleared ({pct}%)
-          </p>
-        </div>
-
-        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-xs text-slate-300">
-          <Radar className="h-3.5 w-3.5 text-violet-400" />
-          <span>
-            EchoSpace Evidence:{" "}
-            <strong className="text-white">
-              {discoveredCluesCount}/{totalCluesCount}
-            </strong>
-          </span>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-[#D6A8C4]">
+          <Sparkles className="h-3.5 w-3.5 text-[#F3CCDE]" />
+          Security Locks · {solvedCount}/{stages.length} Cleared
+        </span>
+        <span className="font-mono text-xs font-bold text-[#F3CCDE]">
+          {pct}%
+        </span>
       </div>
 
       <div
@@ -54,15 +41,15 @@ export function PuzzleProgress({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label="Puzzle completion progress"
-        className="mt-3 h-2 overflow-hidden rounded-full bg-slate-800"
+        className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#160F1D]"
       >
         <div
-          className="h-full rounded-full bg-gradient-to-r from-violet-500 via-sky-500 to-emerald-400 transition-all duration-300"
+          className="h-full rounded-full bg-gradient-to-r from-[#9E6899] via-[#D6A8C4] to-emerald-400 transition-all duration-300"
           style={{ width: `${pct}%` }}
         />
       </div>
 
-      <ol className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <ol className="mt-3.5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {stages.map((stage, idx) => {
           const isCurrent = idx === activeIndex;
           const isSolved = stage.alreadySolved;
@@ -76,39 +63,41 @@ export function PuzzleProgress({
                 type="button"
                 onClick={() => onSelectStage(idx)}
                 aria-current={isCurrent ? "step" : undefined}
-                className={`flex w-full items-start gap-2.5 rounded-xl border p-3 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                className={`flex w-full items-center gap-2.5 rounded-xl border p-2.5 text-left transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE] ${
                   isCurrent
-                    ? "border-violet-500/70 bg-violet-500/15 shadow-sm shadow-violet-950/40"
+                    ? "border-[#F3CCDE]/80 bg-[#5B3765]/75 shadow-[0_0_20px_rgba(214,168,196,0.22)]"
                     : isSolved
-                      ? "border-emerald-500/35 bg-emerald-500/10 hover:border-emerald-400/60"
+                      ? "border-emerald-400/45 bg-emerald-500/10 hover:border-emerald-400/70"
                       : isBlocked
-                        ? "border-slate-800/80 bg-slate-950/60 text-slate-400 hover:border-slate-700"
-                        : "border-slate-800 bg-slate-950/80 hover:border-sky-500/40"
+                        ? "border-[#63476A]/45 bg-[#160F1D]/70 text-[#B7A6B8]/70 hover:border-[#63476A]"
+                        : "border-[#63476A]/75 bg-[#160F1D]/90 hover:border-[#BA88AE]"
                 }`}
               >
-                <span className="mt-0.5 shrink-0">
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border font-mono text-xs font-bold ${
+                    isSolved
+                      ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
+                      : isBlocked
+                        ? "border-[#63476A]/60 bg-[#211629] text-[#B7A6B8]"
+                        : isCurrent
+                          ? "border-[#F3CCDE]/70 bg-[#9E6899] text-[#FBF7FA]"
+                          : "border-[#63476A] bg-[#211629] text-[#D6A8C4]"
+                  }`}
+                >
                   {isSolved ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                    <Check className="h-3.5 w-3.5" />
                   ) : isBlocked ? (
-                    <Lock className="h-4 w-4 text-slate-500" />
+                    <Lock className="h-3 w-3" />
                   ) : (
-                    <span
-                      className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
-                        isCurrent
-                          ? "bg-violet-500 text-white"
-                          : "bg-slate-800 text-slate-300"
-                      }`}
-                    >
-                      {idx + 1}
-                    </span>
+                    `0${idx + 1}`
                   )}
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                    Stage {idx + 1} · {kindLabel}
+                  <p className="truncate font-mono text-[10px] uppercase tracking-wider text-[#D6A8C4]">
+                    {kindLabel}
                   </p>
-                  <p className="mt-0.5 truncate text-xs font-semibold text-white">
+                  <p className="truncate text-xs font-semibold text-[#FBF7FA]">
                     {stage.puzzle.title}
                   </p>
                 </div>

@@ -42,23 +42,23 @@ export const PUZZLE_KIND_LABELS: Record<
   { badge: string; accentClass: string; description: string }
 > = {
   multiple_choice: {
-    badge: "Multiple Choice",
-    accentClass: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+    badge: "Threat Detector",
+    accentClass: "border-[#BA88AE]/60 bg-[#5B3765]/50 text-[#F3CCDE]",
     description: "Evaluate scenario signals and select verified answers.",
   },
   find_the_clue: {
-    badge: "Find the Clue",
-    accentClass: "border-violet-500/40 bg-violet-500/15 text-violet-200",
-    description: "Connect evidence discovered inside the EchoSpace simulation.",
+    badge: "Evidence Scanner",
+    accentClass: "border-[#D6A8C4]/60 bg-[#5B3765]/70 text-[#F3CCDE]",
+    description: "Connect evidence discovered inside EchoSpace.",
   },
   match_the_action: {
-    badge: "Match the Action",
-    accentClass: "border-amber-500/40 bg-amber-500/15 text-amber-200",
-    description: "Pair each digital safety risk with the safest protective step.",
+    badge: "Defense Link",
+    accentClass: "border-[#D6A8C4]/60 bg-[#9E6899]/35 text-[#FBF7FA]",
+    description: "Link each digital safety threat with its safest response.",
   },
   unlock_room: {
-    badge: "Unlock the Room",
-    accentClass: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
-    description: "Final security override verifying clues and prior stages.",
+    badge: "Vault Override",
+    accentClass: "border-emerald-400/50 bg-emerald-500/20 text-emerald-200",
+    description: "Final security override verifying clues and prior locks.",
   },
 };

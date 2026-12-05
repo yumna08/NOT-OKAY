@@ -468,8 +468,6 @@ export function PuzzleEngine({
   const [requestingAiHint, setRequestingAiHint] = useState(false);
   const [aiHintError, setAiHintError] = useState<string | null>(null);
   const [completingMission, setCompletingMission] = useState(false);
-  const [activatingGuest, setActivatingGuest] = useState(false);
-  const [guestNote, setGuestNote] = useState<string | null>(null);
   const [completionSummary, setCompletionSummary] =
     useState<MissionCompletionSummary | null>(null);
 
@@ -877,30 +875,6 @@ export function PuzzleEngine({
     }
   };
 
-  const handleActivateGuestSession = async () => {
-    setActivatingGuest(true);
-    setGuestNote(null);
-    try {
-      const res = await fetch("/api/auth/guest", {
-        method: "POST",
-        credentials: "same-origin",
-      });
-      if (res.ok) {
-        handleRetryLoad();
-      } else {
-        setGuestNote(
-          "Server anonymous guest login is disabled on this project. Mission 01 server validation continues locally in Guest Mode."
-        );
-      }
-    } catch {
-      setGuestNote(
-        "Unable to reach guest session endpoint; continuing Mission 01 locally."
-      );
-    } finally {
-      setActivatingGuest(false);
-    }
-  };
-
   const nextMissionTitle = completionSummary?.unlockedNextMissionId
     ? missionSummaries.find(
         (m) => m.id === completionSummary.unlockedNextMissionId
@@ -1007,31 +981,6 @@ export function PuzzleEngine({
             />
           ) : activePuzzle && activeStage ? (
             <>
-              {isAuthenticated === false && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
-                  <div>
-                    <strong className="text-white">
-                      Guest Explorer (Mission 01):
-                    </strong>{" "}
-                    Server-side validation is active, while progress stays local
-                    to this browser unless signed in.
-                    {guestNote && (
-                      <p className="mt-1 text-amber-200">{guestNote}</p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={activatingGuest}
-                    onClick={() => void handleActivateGuestSession()}
-                    className="shrink-0 rounded-xl border border-sky-400/40 bg-sky-500/20 px-3 py-1.5 font-semibold text-white hover:bg-sky-500/30 disabled:opacity-60"
-                  >
-                    {activatingGuest
-                      ? "Connecting..."
-                      : "Enable Persistent Guest Session"}
-                  </button>
-                </div>
-              )}
-
               <PuzzleProgress
                 stages={stages}
                 activeIndex={activeIndex}
@@ -1045,40 +994,40 @@ export function PuzzleEngine({
 
               <section
                 aria-labelledby="active-puzzle-title"
-                className="rounded-2xl border border-slate-800/90 bg-slate-900/85 p-5 shadow-xl sm:p-7"
+                className="rounded-2xl border border-[#63476A]/80 bg-[#211629]/95 p-5 shadow-[0_20px_60px_rgba(10,5,16,0.65)] sm:p-7"
               >
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#63476A]/55 pb-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${PUZZLE_KIND_LABELS[activePuzzle.puzzleKind].accentClass}`}
+                        className={`rounded-md border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider ${PUZZLE_KIND_LABELS[activePuzzle.puzzleKind].accentClass}`}
                       >
                         {PUZZLE_KIND_LABELS[activePuzzle.puzzleKind].badge}
                       </span>
-                      <span className="text-xs text-slate-400">
-                        Max Reward: +{activePuzzle.maxPoints} pts
+                      <span className="rounded-md border border-[#63476A] bg-[#160F1D] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#F3CCDE]">
+                        +{activePuzzle.maxPoints} XP
                       </span>
                       {activeStage.attemptCount > 0 && (
-                        <span className="text-xs text-slate-500">
-                          · Attempts: {activeStage.attemptCount}
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#B7A6B8]">
+                          Attempts: {activeStage.attemptCount}
                         </span>
                       )}
                     </div>
                     <h2
                       id="active-puzzle-title"
-                      className="mt-2 text-lg font-bold text-white sm:text-xl"
+                      className="mt-2.5 text-lg font-bold text-[#FBF7FA] sm:text-xl"
                     >
                       {activePuzzle.title}
                     </h2>
-                    <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                    <p className="mt-1 text-sm leading-relaxed text-[#D6A8C4]">
                       {activePuzzle.prompt}
                     </p>
                   </div>
 
                   {activeStage.alreadySolved && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 font-mono text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Solved
+                      Lock Cleared
                     </span>
                   )}
                 </div>
@@ -1128,20 +1077,19 @@ export function PuzzleEngine({
                 </div>
 
                 {!activeStage.alreadySolved && (
-                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5">
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-[#63476A]/55 pt-5">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[#B7A6B8]">
                       {activeStage.missingClueIds.length > 0 && (
                         <span className="inline-flex items-center gap-1 text-amber-300">
                           <AlertTriangle className="h-3.5 w-3.5" />
-                          Requires {activeStage.missingClueIds.length} more
-                          EchoSpace clue
+                          Requires {activeStage.missingClueIds.length} more clue
                           {activeStage.missingClueIds.length === 1 ? "" : "s"}.
                         </span>
                       )}
                       {activeStage.missingPrerequisitePuzzleIds.length > 0 && (
                         <span className="inline-flex items-center gap-1.5 text-amber-300">
                           <Lock className="h-3.5 w-3.5" />
-                          Complete earlier stage(s) first.
+                          Clear earlier lock(s) first.
                           <button
                             type="button"
                             onClick={() => {
@@ -1152,7 +1100,7 @@ export function PuzzleEngine({
                             }}
                             className="underline hover:text-amber-100"
                           >
-                            Jump to next unsolved stage
+                            Jump to active lock
                           </button>
                         </span>
                       )}
@@ -1162,14 +1110,14 @@ export function PuzzleEngine({
                       type="button"
                       disabled={submitting}
                       onClick={() => void handleSubmit()}
-                      className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+                      className="inline-flex items-center gap-2 rounded-xl border border-[#D6A8C4]/50 bg-gradient-to-r from-[#5B3765] to-[#9E6899] px-5 py-2.5 font-mono text-xs font-semibold uppercase tracking-[0.14em] text-[#FBF7FA] shadow-[0_0_22px_rgba(158,104,153,0.3)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE]"
                     >
                       <span>
                         {submitting
-                          ? "Validating..."
+                          ? "Checking..."
                           : activePuzzle.puzzleKind === "unlock_room"
-                            ? "Verify & Unlock Room"
-                            : "Submit Answer"}
+                            ? "Trigger Vault Override"
+                            : "Verify & Crack Lock"}
                       </span>
                       <ArrowRight className="h-4 w-4" />
                     </button>

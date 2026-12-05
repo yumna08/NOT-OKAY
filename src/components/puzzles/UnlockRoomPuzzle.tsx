@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CheckCircle2, KeyRound, Lock, ShieldCheck } from "lucide-react";
+import { KeyRound, Lock, ShieldCheck } from "lucide-react";
 import type { DiscoveredClue } from "@/types/investigation";
 import type { PublicPuzzle } from "@/types/puzzle";
 import { ChoiceOptionList } from "./MultipleChoicePuzzle";
@@ -42,72 +42,57 @@ export function UnlockRoomPuzzle({
   return (
     <div className="space-y-4">
       <div
-        className={`rounded-xl border p-4 ${
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${
           lockReady
-            ? "border-emerald-500/35 bg-emerald-500/10"
-            : "border-amber-500/35 bg-amber-500/10"
+            ? "border-emerald-400/45 bg-emerald-500/10"
+            : "border-amber-400/45 bg-amber-500/10"
         }`}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white">
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+              lockReady
+                ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
+                : "border-amber-400/50 bg-amber-500/20 text-amber-300"
+            }`}
+          >
             {lockReady ? (
-              <KeyRound className="h-4 w-4 text-emerald-300" />
+              <KeyRound className="h-4 w-4" />
             ) : (
-              <Lock className="h-4 w-4 text-amber-300" />
+              <Lock className="h-4 w-4" />
             )}
-            <span>
-              {lockReady
-                ? "Security Prerequisites Verified — Override Ready"
-                : "Room Lock Sealed — Complete Prerequisites First"}
-            </span>
-          </p>
-
-          {missingClues.length > 0 && (
-            <Link
-              href={`/play/${missionId}/simulation?section=investigation`}
-              className="text-xs font-semibold text-sky-300 hover:text-sky-200"
-            >
-              Return to EchoSpace ({missingClues.length} clues left)
-            </Link>
-          )}
-        </div>
-
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/75 px-3 py-2 text-xs">
-            <span className="flex items-center gap-1.5 text-slate-300">
-              <ShieldCheck className="h-3.5 w-3.5 text-violet-300" />
-              Evidence Clues
-            </span>
-            <span
-              className={`font-semibold ${
-                missingClues.length === 0
-                  ? "text-emerald-300"
-                  : "text-amber-300"
-              }`}
-            >
-              {puzzle.requiredClueIds.length - missingClues.length}/
-              {puzzle.requiredClueIds.length} Verified
-            </span>
-          </div>
-
-          <div className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950/75 px-3 py-2 text-xs">
-            <span className="flex items-center gap-1.5 text-slate-300">
-              <CheckCircle2 className="h-3.5 w-3.5 text-sky-300" />
-              Prior Challenges
-            </span>
-            <span
-              className={`font-semibold ${
-                pendingPrereqs.length === 0
-                  ? "text-emerald-300"
-                  : "text-amber-300"
-              }`}
-            >
+          </span>
+          <div>
+            <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#FBF7FA]">
+              {lockReady ? "Vault Override Armed" : "Vault Sealed"}
+            </p>
+            <p className="text-[11px] text-[#D6A8C4]">
+              Clues {puzzle.requiredClueIds.length - missingClues.length}/
+              {puzzle.requiredClueIds.length} · Locks{" "}
               {puzzle.prerequisitePuzzleIds.length - pendingPrereqs.length}/
-              {puzzle.prerequisitePuzzleIds.length} Solved
-            </span>
+              {puzzle.prerequisitePuzzleIds.length}
+            </p>
           </div>
         </div>
+
+        {missingClues.length > 0 ? (
+          <Link
+            href={`/play/${missionId}/simulation?section=investigation`}
+            className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[#F3CCDE] hover:text-white"
+          >
+            Collect {missingClues.length} Clues →
+          </Link>
+        ) : (
+          <span className="inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider text-emerald-300">
+            <ShieldCheck className="h-3.5 w-3.5" />
+            Ready
+          </span>
+        )}
       </div>
+
+      <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#BA88AE]">
+        Select the final override key to clear this mission
+      </p>
 
       <ChoiceOptionList
         options={puzzle.options}
