@@ -6,7 +6,6 @@ import type {
   PublicEchoMission,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
-import { ProgressionDrawerButton } from "../progression/ProgressionModal";
 import { EchoAvatar } from "./EchoAvatar";
 
 export interface MissionAccessSummary {
@@ -93,8 +92,6 @@ export function EchoTopbar({
         </div>
 
         <div className="order-2 flex items-center gap-2 md:order-3">
-          <ProgressionDrawerButton activeMissionId={mission.id} label="Progress" />
-
           <button
             type="button"
             onClick={onOpenNotifications}
