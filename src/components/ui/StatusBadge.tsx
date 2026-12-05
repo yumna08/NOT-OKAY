@@ -8,22 +8,22 @@ const MISSION_STATUS_STYLES: Record<
 > = {
   locked: {
     label: "Locked",
-    className: "border-[#EADCE7] bg-[#F7EDF3] text-[#817382]",
+    className: "border-[#63476A]/80 bg-[#160F1D] text-[#B7A6B8]",
     icon: "lock",
   },
   unlocked: {
-    label: "Available",
-    className: "border-[#D6A8C4] bg-[#F3CCDE]/60 text-[#5B3765]",
+    label: "Unlocked",
+    className: "border-[#D6A8C4]/60 bg-[#2D1D35] text-[#F3CCDE]",
     icon: "play",
   },
   in_progress: {
     label: "In Progress",
-    className: "border-[#BA88AE] bg-[#F3CCDE] text-[#5B3765]",
+    className: "border-[#BA88AE] bg-[#5B3765]/75 text-[#FBF7FA]",
     icon: "progress",
   },
   completed: {
     label: "Completed",
-    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    className: "border-emerald-400/45 bg-emerald-950/60 text-emerald-300",
     icon: "done",
   },
 };
@@ -36,7 +36,7 @@ export function MissionStatusBadge({
   const cfg = MISSION_STATUS_STYLES[status] ?? MISSION_STATUS_STYLES.locked;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${cfg.className}`}
+      className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] ${cfg.className}`}
     >
       {cfg.icon === "lock" && <Lock className="h-3 w-3" />}
       {cfg.icon === "done" && <CheckCircle2 className="h-3 w-3" />}
@@ -53,15 +53,15 @@ const DIFFICULTY_STYLES: Record<
 > = {
   beginner: {
     label: "Beginner",
-    className: "border-[#EADCE7] bg-[#FBF7FA] text-[#5B3765]",
+    className: "border-[#63476A] bg-[#2D1D35]/70 text-[#D6A8C4]",
   },
   intermediate: {
     label: "Intermediate",
-    className: "border-[#D6A8C4] bg-[#F7EDF3] text-[#5B3765]",
+    className: "border-[#9E6899]/70 bg-[#5B3765]/50 text-[#F3CCDE]",
   },
   advanced: {
     label: "Advanced",
-    className: "border-[#9E6899] bg-[#5B3765] text-white",
+    className: "border-[#D6A8C4]/65 bg-[#5B3765] text-[#FBF7FA]",
   },
 };
 
@@ -73,7 +73,7 @@ export function DifficultyBadge({
   const cfg = DIFFICULTY_STYLES[difficulty] ?? DIFFICULTY_STYLES.beginner;
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${cfg.className}`}
+      className={`inline-flex items-center rounded border px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${cfg.className}`}
     >
       {cfg.label}
     </span>
@@ -82,8 +82,8 @@ export function DifficultyBadge({
 
 export function GuestModeBadge() {
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D6A8C4] bg-[#F3CCDE]/70 px-3 py-1 text-xs font-semibold text-[#5B3765]">
-      <Eye className="h-3.5 w-3.5" />
+    <span className="inline-flex items-center gap-1.5 rounded border border-[#D6A8C4]/50 bg-[#2D1D35] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F3CCDE]">
+      <Eye className="h-3.5 w-3.5 text-[#D6A8C4]" />
       Guest Mode (Mission 01 Local)
     </span>
   );

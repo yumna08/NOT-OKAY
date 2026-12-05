@@ -1,12 +1,12 @@
 "use client";
 
-import { CheckCircle2, Search } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
   SimulatedMessage,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
 import type { EchoClue } from "@/types/investigation";
+import { ClueIndicator } from "./ClueIndicator";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatEchoTimestamp } from "./format";
 import { SourceInvestigationBox } from "./SourceInvestigationBox";
@@ -55,8 +55,8 @@ export function MessageBubble({
           isFocalSender ? "items-end" : "items-start"
         }`}
       >
-        <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-          <span className="font-medium text-slate-200">
+        <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-[#817382]">
+          <span className="font-semibold text-[#38263D]">
             {sender?.displayName ?? message.senderId}
           </span>
           <time dateTime={message.timestamp}>
@@ -67,24 +67,20 @@ export function MessageBubble({
         <div
           className={`rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
             isFocalSender
-              ? "rounded-tr-xs bg-gradient-to-br from-violet-600 to-blue-600 text-white"
-              : "rounded-tl-xs border border-slate-800 bg-slate-900 text-slate-100"
+              ? "rounded-tr-xs bg-[#5B3765] text-white"
+              : "rounded-tl-xs border border-[#EADCE7] bg-white text-[#38263D]"
           }`}
         >
           <p>{message.content}</p>
           {message.investigatable && (
-            <div className="mt-2 flex items-center gap-1 text-[11px] font-medium text-violet-200">
-              {investigationSummary?.allCollected ? (
-                <>
-                  <CheckCircle2 className="h-3 w-3 text-emerald-300" />
-                  <span className="text-emerald-200">Evidence collected</span>
-                </>
-              ) : (
-                <>
-                  <Search className="h-3 w-3" />
-                  <span>Inspectable message</span>
-                </>
-              )}
+            <div className="mt-2">
+              <ClueIndicator
+                investigatable={message.investigatable}
+                collectedCount={investigationSummary?.collectedCount ?? 0}
+                totalCount={investigationSummary?.totalSourceClues ?? 0}
+                compact
+                variantLabel="Message"
+              />
             </div>
           )}
         </div>

@@ -51,7 +51,7 @@ export function ClueCard({
   return (
     <article
       data-echo-collected-clue={clue.clueId}
-      className="flex flex-col justify-between rounded-2xl border border-slate-800/90 bg-slate-900/80 p-4 transition-colors hover:border-slate-700 sm:p-5"
+      className="flex flex-col justify-between rounded-2xl border border-[#63476A]/75 bg-[#211629]/90 p-4 transition-colors hover:border-[#BA88AE] sm:p-5"
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -68,32 +68,32 @@ export function ClueCard({
           </span>
         </div>
 
-        <h3 className="mt-3 text-base font-semibold text-white">
+        <h3 className="mt-3 text-base font-semibold text-[#FBF7FA]">
           {clue.title}
         </h3>
 
-        <p className="mt-1.5 text-sm leading-relaxed text-slate-300">
+        <p className="mt-1.5 text-sm leading-relaxed text-[#B7A6B8]">
           {clue.description}
         </p>
 
-        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-950/80 p-3">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="mt-3 rounded-xl border border-[#63476A]/65 bg-[#160F1D]/85 p-3">
+          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-[#BA88AE]">
             Recorded Evidence
           </p>
-          <p className="mt-1 font-mono text-xs leading-relaxed text-slate-200">
+          <p className="mt-1 font-mono text-xs leading-relaxed text-[#F3CCDE]">
             {clue.evidence}
           </p>
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-3 text-xs">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#63476A]/45 pt-3 text-xs">
         <div className="min-w-0">
-          <p className="truncate font-medium text-slate-300">
+          <p className="truncate font-medium text-[#D6A8C4]">
             Source: {sourceLabel}
           </p>
           <time
             dateTime={clue.discoveredAt}
-            className="text-[11px] text-slate-500"
+            className="text-[11px] text-[#817382]"
           >
             Collected {formatEchoTimestamp(clue.discoveredAt)}
           </time>
@@ -102,7 +102,7 @@ export function ClueCard({
         <button
           type="button"
           onClick={() => onInspectSource(clue)}
-          className="shrink-0 rounded-lg border border-slate-700 bg-slate-950/80 px-3 py-1.5 text-xs font-medium text-violet-300 transition-colors hover:border-violet-500/40 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          className="shrink-0 rounded-lg border border-[#63476A] bg-[#160F1D] px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-wider text-[#F3CCDE] transition-colors hover:border-[#BA88AE] hover:bg-[#2D1D35] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE]"
         >
           View Source →
         </button>

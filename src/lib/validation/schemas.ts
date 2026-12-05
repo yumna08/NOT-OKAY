@@ -58,3 +58,28 @@ export const puzzleSubmitSchema = z.object({
 export const puzzleHintSchema = z.object({
   hintIndex: z.number().int().min(0).max(10).optional().default(0),
 });
+
+export const aiHintRequestSchema = z.object({
+  missionId: z.string().trim().min(1).max(80),
+  puzzleId: z.string().trim().min(1).max(80),
+  hintLevel: z.union([z.literal(1), z.literal(2), z.literal(3)]).default(1),
+});
+
+export const aiChatTurnSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().trim().min(1).max(600),
+});
+
+export const aiAssistantRequestSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(2, "Please enter a digital-safety question.")
+    .max(600, "Question must be 600 characters or fewer."),
+  missionId: z.string().trim().min(1).max(80).optional(),
+  history: z.array(aiChatTurnSchema).max(6).optional(),
+});
+
+export const aiReflectionRequestSchema = z.object({
+  missionId: z.string().trim().min(1).max(80),
+});

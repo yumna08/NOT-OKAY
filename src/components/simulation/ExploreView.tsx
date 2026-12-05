@@ -38,20 +38,20 @@ export function ExploreView({
       <div>
         <h2
           id="explore-heading"
-          className="flex items-center gap-2 text-lg font-semibold text-white"
+          className="flex items-center gap-2 text-lg font-bold text-[#38263D]"
         >
-          <Compass className="h-5 w-5 text-violet-400" />
+          <Compass className="h-5 w-5 text-[#9E6899]" />
           Explore {mission.title}
         </h2>
-        <p className="mt-0.5 text-xs text-slate-400">
+        <p className="mt-0.5 text-xs text-[#817382]">
           Discover fictional profiles, trending topics, and notable account
           activity within this mission.
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 sm:p-5">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <TrendingUp className="h-4 w-4 text-blue-400" />
+      <div className="rounded-2xl border border-[#EADCE7] bg-white p-4 shadow-xs sm:p-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-[#5B3765]">
+          <TrendingUp className="h-4 w-4 text-[#9E6899]" />
           Trending Fictional Topics
         </h3>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -60,7 +60,7 @@ export function ExploreView({
               key={topic}
               type="button"
               onClick={() => onSelectTopic(topic)}
-              className="rounded-xl border border-slate-800 bg-slate-950/80 px-3.5 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-violet-500/40 hover:bg-violet-500/10 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="rounded-xl border border-[#EADCE7] bg-[#FBF7FA] px-3.5 py-2 text-xs font-medium text-[#5B3765] transition-colors hover:border-[#BA88AE] hover:bg-[#F7EDF3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
             >
               {topic}
             </button>
@@ -68,9 +68,9 @@ export function ExploreView({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-4 sm:p-5">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Users className="h-4 w-4 text-violet-400" />
+      <div className="rounded-2xl border border-[#EADCE7] bg-white p-4 shadow-xs sm:p-5">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-[#5B3765]">
+          <Users className="h-4 w-4 text-[#9E6899]" />
           Fictional Profiles ({mission.profiles.length})
         </h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -79,7 +79,7 @@ export function ExploreView({
               key={profile.id}
               type="button"
               onClick={() => onOpenProfile(profile.id)}
-              className="flex items-start gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-left transition-colors hover:border-violet-500/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="flex items-start gap-3 rounded-xl border border-[#EADCE7] bg-[#FBF7FA] p-3 text-left transition-colors hover:border-[#BA88AE] hover:bg-[#F7EDF3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
             >
               <EchoAvatar
                 src={profile.avatar}
@@ -88,13 +88,13 @@ export function ExploreView({
                 verificationStatus={profile.verificationStatus}
               />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-white">
+                <p className="truncate text-sm font-semibold text-[#38263D]">
                   {profile.displayName}
                 </p>
-                <p className="truncate text-xs text-slate-400">
+                <p className="truncate text-xs text-[#817382]">
                   @{profile.username}
                 </p>
-                <p className="mt-1 line-clamp-2 text-xs text-slate-300">
+                <p className="mt-1 line-clamp-2 text-xs text-[#38263D]/85">
                   {profile.bio}
                 </p>
               </div>
@@ -104,12 +104,12 @@ export function ExploreView({
       </div>
 
       {flaggedProfiles.length > 0 && (
-        <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 sm:p-5">
-          <h3 className="flex items-center gap-2 text-sm font-semibold text-rose-200">
-            <ShieldAlert className="h-4 w-4" />
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 sm:p-5">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-rose-900">
+            <ShieldAlert className="h-4 w-4 text-rose-700" />
             Notable Account Activity
           </h3>
-          <p className="mt-1 text-xs text-rose-100/80">
+          <p className="mt-1 text-xs text-rose-800">
             These simulated accounts have review flags or unusual activity worth
             examining:
           </p>
@@ -119,7 +119,7 @@ export function ExploreView({
                 key={profile.id}
                 type="button"
                 onClick={() => onOpenProfile(profile.id)}
-                className="rounded-xl border border-rose-400/35 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-slate-900"
+                className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100"
               >
                 Inspect @{profile.username}
               </button>
@@ -129,11 +129,11 @@ export function ExploreView({
       )}
 
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-slate-200">
+        <h3 className="text-sm font-semibold text-[#5B3765]">
           Highlighted Mission Posts
         </h3>
         {highlightedPosts.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-6 text-center text-sm text-slate-400">
+          <div className="rounded-2xl border border-dashed border-[#D6A8C4] bg-white p-6 text-center text-sm text-[#817382]">
             No highlighted posts in this mission.
           </div>
         ) : (

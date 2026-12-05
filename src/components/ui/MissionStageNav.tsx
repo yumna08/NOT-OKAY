@@ -1,20 +1,25 @@
 import Link from "next/link";
-import { Award, BookOpen, Puzzle, Radar } from "lucide-react";
+import { Award, BookOpen, Lock, Puzzle, Radar } from "lucide-react";
 
 type MissionStage = "overview" | "simulation" | "puzzles" | "results";
 
 export function MissionStageNav({
   missionId,
   activeStage,
+  puzzlesUnlocked = true,
+  resultsUnlocked = true,
 }: {
   missionId: string;
   activeStage: MissionStage;
+  puzzlesUnlocked?: boolean;
+  resultsUnlocked?: boolean;
 }) {
   const steps: Array<{
     id: MissionStage;
     stepNum: string;
     label: string;
     href: string;
+    unlocked: boolean;
     icon: typeof BookOpen;
   }> = [
     {
@@ -22,6 +27,7 @@ export function MissionStageNav({
       stepNum: "0",
       label: "Briefing",
       href: `/play/${missionId}`,
+      unlocked: true,
       icon: BookOpen,
     },
     {
@@ -29,6 +35,7 @@ export function MissionStageNav({
       stepNum: "1",
       label: "Simulation",
       href: `/play/${missionId}/simulation`,
+      unlocked: true,
       icon: Radar,
     },
     {
@@ -36,13 +43,15 @@ export function MissionStageNav({
       stepNum: "2",
       label: "Puzzles",
       href: `/play/${missionId}/puzzles`,
+      unlocked: puzzlesUnlocked,
       icon: Puzzle,
     },
     {
       id: "results",
       stepNum: "3",
-      label: "Results",
+      label: "Summary",
       href: `/play/${missionId}/results`,
+      unlocked: resultsUnlocked,
       icon: Award,
     },
   ];
@@ -50,20 +59,37 @@ export function MissionStageNav({
   return (
     <nav
       aria-label="Mission stages"
-      className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#EADCE7] bg-white p-1.5 shadow-xs"
+      className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#63476A]/70 bg-[#211629] p-1.5"
     >
       {steps.map((step) => {
         const Icon = step.icon;
         const active = step.id === activeStage;
+        if (!step.unlocked && !active) {
+          return (
+            <span
+              key={step.id}
+              aria-disabled="true"
+              title="Complete previous stage to unlock"
+              className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-[#817382]/75"
+            >
+              <Lock className="h-3 w-3" />
+              <span>
+                {step.stepNum !== "0" ? `${step.stepNum}. ` : ""}
+                {step.label}
+              </span>
+            </span>
+          );
+        }
+
         return (
           <Link
             key={step.id}
             href={step.href}
             aria-current={active ? "page" : undefined}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] transition-colors ${
               active
-                ? "bg-[#5B3765] text-white shadow-xs"
-                : "text-[#38263D] hover:bg-[#F7EDF3] hover:text-[#5B3765]"
+                ? "border border-[#D6A8C4]/50 bg-gradient-to-r from-[#5B3765] to-[#9E6899] text-[#FBF7FA]"
+                : "text-[#B7A6B8] hover:bg-[#2D1D35] hover:text-[#F3CCDE]"
             }`}
           >
             <Icon className="h-3.5 w-3.5" />

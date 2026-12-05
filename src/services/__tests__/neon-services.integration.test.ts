@@ -155,6 +155,29 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     assert.equal(m1Submit.ok, true);
     if (m1Submit.ok) assert.equal(m1Submit.data.pointsAwarded, 100);
 
+    for (const [puzzleId, answer] of [
+      ["mission-01-puzzle-02", "opt-offplatform-email"],
+      [
+        "mission-01-puzzle-03",
+        [
+          "m1-sit-1::m1-act-report",
+          "m1-sit-2::m1-act-refuse",
+          "m1-sit-3::m1-act-verify",
+          "m1-sit-4::m1-act-warn",
+        ],
+      ],
+      ["mission-01-puzzle-04", "opt-lock-protocol"],
+    ] as const) {
+      const stageRes = await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        playerId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+      assert.equal(stageRes.ok, true);
+    }
+
     const m1Done = await completeMissionForPlayer(
       playerId,
       "mission-01",
@@ -164,7 +187,7 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     assert.equal(m1Done.ok, true);
     if (m1Done.ok) {
       assert.equal(m1Done.data.unlockedNextMissionId, "mission-02");
-      assert.equal(m1Done.data.missionScore, 4 * CLUE_DISCOVERY_POINTS + 100 + MISSION_COMPLETION_BONUS);
+      assert.equal(m1Done.data.missionScore, 4 * CLUE_DISCOVERY_POINTS + 400 + MISSION_COMPLETION_BONUS);
     }
 
     // Cannot unlock mission-03 before completing mission-02
@@ -177,7 +200,7 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     assert.equal(m3PrematureUnlock.ok, false);
     if (!m3PrematureUnlock.ok) assert.equal(m3PrematureUnlock.code, "PREREQUISITE_NOT_MET");
 
-    // Mission 02: clues -> puzzle -> complete -> unlocks mission-03
+    // Mission 02: clues -> puzzles -> complete -> unlocks mission-03
     for (const [clueId, sourceType, sourceId] of [
       ["mission-02-clue-001", "profile", "profile-m2-01"],
       ["mission-02-clue-002", "post", "post-m2-02"],
@@ -202,6 +225,29 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     );
     assert.equal(m2Submit.ok, true);
 
+    for (const [puzzleId, answer] of [
+      ["mission-02-puzzle-02", "opt-routine-away"],
+      [
+        "mission-02-puzzle-03",
+        [
+          "m2-sit-1::m2-act-gps",
+          "m2-sit-2::m2-act-bio",
+          "m2-sit-3::m2-act-photo",
+          "m2-sit-4::m2-act-delay",
+        ],
+      ],
+      ["mission-02-puzzle-04", "opt-m2-lock-minimal"],
+    ] as const) {
+      const stageRes = await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        playerId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+      assert.equal(stageRes.ok, true);
+    }
+
     const m2Done = await completeMissionForPlayer(
       playerId,
       "mission-02",
@@ -211,7 +257,7 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     assert.equal(m2Done.ok, true);
     if (m2Done.ok) assert.equal(m2Done.data.unlockedNextMissionId, "mission-03");
 
-    // Mission 03: clues -> puzzle -> complete -> earns ctrl_her_graduate
+    // Mission 03: clues -> puzzles -> complete -> earns ctrl_her_graduate
     for (const [clueId, sourceType, sourceId] of [
       ["mission-03-clue-001", "message", "msg-m3-03"],
       ["mission-03-clue-002", "message", "msg-m3-05"],
@@ -236,6 +282,29 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     );
     assert.equal(m3Submit.ok, true);
 
+    for (const [puzzleId, answer] of [
+      ["mission-03-puzzle-02", ["opt-m3-persisted", "opt-m3-coercion", "opt-m3-backup-loc"]],
+      [
+        "mission-03-puzzle-03",
+        [
+          "m3-sit-1::m3-act-preserve",
+          "m3-sit-2::m3-act-block",
+          "m3-sit-3::m3-act-report",
+          "m3-sit-4::m3-act-support",
+        ],
+      ],
+      ["mission-03-puzzle-04", "opt-m3-vault-sovereignty"],
+    ] as const) {
+      const stageRes = await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        playerId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+      assert.equal(stageRes.ok, true);
+    }
+
     const m3Done = await completeMissionForPlayer(
       playerId,
       "mission-03",
@@ -245,7 +314,7 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
     assert.equal(m3Done.ok, true);
     if (m3Done.ok) {
       assert.equal(m3Done.data.unlockedNextMissionId, null);
-      assert.equal(m3Done.data.totalScore, 900);
+      assert.equal(m3Done.data.totalScore, 1800);
     }
 
     const overview = await getPlayerProgressOverview(
@@ -254,10 +323,10 @@ describe("Phase B2 Neon mission, progress & puzzle integration (not-okay-develop
       { isGuest: false },
       db
     );
-    assert.equal(overview.totalScore, 900);
+    assert.equal(overview.totalScore, 1800);
     assert.equal(overview.stats.completedMissionsCount, 3);
     assert.equal(overview.stats.discoveredCluesCount, 12);
-    assert.equal(overview.stats.solvedPuzzlesCount, 3);
+    assert.equal(overview.stats.solvedPuzzlesCount, 12);
 
     const achCodes = new Set(overview.achievements.map((a) => a.code));
     assert.equal(achCodes.has("first_clue_found"), true);

@@ -48,26 +48,26 @@ export function SocialFeed({
     <section aria-labelledby="feed-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 id="feed-heading" className="text-lg font-semibold text-white">
-            Not Okay Feed
+          <h2 id="feed-heading" className="text-lg font-bold text-[#38263D]">
+            EchoSpace Feed
           </h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#817382]">
             Simulated community stream for{" "}
-            <span className="text-slate-200">{missionTitle}</span>
+            <span className="font-medium text-[#5B3765]">{missionTitle}</span>
           </p>
         </div>
-        <span className="rounded-full border border-slate-800 bg-slate-900 px-3 py-1 text-xs text-slate-300">
+        <span className="rounded-full border border-[#EADCE7] bg-white px-3 py-1 font-mono text-xs font-medium text-[#5B3765]">
           {filteredPosts.length}{" "}
           {filteredPosts.length === 1 ? "post" : "posts"}
         </span>
       </div>
 
       {filteredPosts.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/50 p-8 text-center">
-          <p className="text-sm font-medium text-slate-200">
+        <div className="rounded-2xl border border-dashed border-[#D6A8C4] bg-white p-8 text-center">
+          <p className="text-sm font-medium text-[#38263D]">
             No posts match your current filter.
           </p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-[#817382]">
             Try clearing the filter or exploring profiles and conversations in
             this mission.
           </p>
@@ -75,7 +75,7 @@ export function SocialFeed({
             <button
               type="button"
               onClick={onClearSearch}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-violet-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-violet-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[#5B3765] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#9E6899] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Reset filter

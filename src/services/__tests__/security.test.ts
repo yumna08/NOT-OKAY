@@ -1081,6 +1081,28 @@ describe("Phase 1 security & data integrity hardening", () => {
       db
     );
     assert.equal(submitOk.ok, true);
+    for (const [puzzleId, answer] of [
+      ["mission-01-puzzle-02", "opt-offplatform-email"],
+      [
+        "mission-01-puzzle-03",
+        [
+          "m1-sit-1::m1-act-report",
+          "m1-sit-2::m1-act-refuse",
+          "m1-sit-3::m1-act-verify",
+          "m1-sit-4::m1-act-warn",
+        ],
+      ],
+      ["mission-01-puzzle-04", "opt-lock-protocol"],
+    ] as const) {
+      const res = await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        neonPlayerId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+      assert.equal(res.ok, true);
+    }
 
     const firstComplete = await completeMissionForPlayer(
       neonPlayerId,
@@ -1162,6 +1184,27 @@ describe("Phase 1 security & data integrity hardening", () => {
       { isGuest: false },
       db
     );
+    for (const [puzzleId, answer] of [
+      ["mission-01-puzzle-02", "opt-offplatform-email"],
+      [
+        "mission-01-puzzle-03",
+        [
+          "m1-sit-1::m1-act-report",
+          "m1-sit-2::m1-act-refuse",
+          "m1-sit-3::m1-act-verify",
+          "m1-sit-4::m1-act-warn",
+        ],
+      ],
+      ["mission-01-puzzle-04", "opt-lock-protocol"],
+    ] as const) {
+      await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        playerId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+    }
 
     const completed = await completeMissionForPlayer(
       playerId,
@@ -1800,6 +1843,27 @@ describe("Phase 1 security & data integrity hardening", () => {
       { isGuest: false },
       db
     );
+    for (const [puzzleId, answer] of [
+      ["mission-01-puzzle-02", "opt-offplatform-email"],
+      [
+        "mission-01-puzzle-03",
+        [
+          "m1-sit-1::m1-act-report",
+          "m1-sit-2::m1-act-refuse",
+          "m1-sit-3::m1-act-verify",
+          "m1-sit-4::m1-act-warn",
+        ],
+      ],
+      ["mission-01-puzzle-04", "opt-lock-protocol"],
+    ] as const) {
+      await submitPuzzleAnswerForPlayer(
+        puzzleId,
+        userBId,
+        typeof answer === "string" ? answer : [...answer],
+        { isGuest: false },
+        db
+      );
+    }
     const m1Complete = await completeMissionForPlayer(
       userBId,
       "mission-01",
@@ -1810,7 +1874,7 @@ describe("Phase 1 security & data integrity hardening", () => {
     if (m1Complete.ok) {
       assert.equal(m1Complete.data.bonusAwarded, 100);
       assert.equal(m1Complete.data.unlockedNextMissionId, "mission-02");
-      assert.equal(m1Complete.data.missionScore, 300);
+      assert.equal(m1Complete.data.missionScore, 600);
     }
 
     // (d) Caller-supplied { isGuest: false } CANNOT bypass DB is_guest=true in puzzle services

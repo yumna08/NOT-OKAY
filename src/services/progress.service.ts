@@ -21,8 +21,10 @@ import {
   type DiscoveredClueRecord,
   type PlayerMissionProgressRecord,
 } from "../lib/db/schema";
+import { buildPlayerAchievementCatalogView } from "../lib/scoring/achievements";
 import { getServerPuzzlesByMission } from "../lib/scoring/puzzle-registry";
 import {
+  calculateMissionScoreBreakdown,
   CLUE_DISCOVERY_POINTS,
   MISSION_COMPLETION_BONUS,
 } from "../lib/scoring/scoring.service";
@@ -32,6 +34,10 @@ import type {
   EchoClue,
   InvestigationProgress,
 } from "../types/investigation";
+import type {
+  MissionScoreBreakdown,
+  PlayerAchievementItem,
+} from "../types/progression";
 import {
   isMissionAccessibleForPlayer,
   MISSION_ORDER,
@@ -43,25 +49,38 @@ import {
 export interface PlayerProgressOverview {
   userId: string;
   totalScore: number;
+  currentMissionId: string | null;
   stats: {
     discoveredCluesCount: number;
+    totalCluesCount: number;
     completedMissionsCount: number;
+    totalMissionsCount: number;
     solvedPuzzlesCount: number;
+    totalPuzzlesCount: number;
     achievementsCount: number;
+    totalAchievementsCount: number;
+    overallCompletionPercentage: number;
   };
   missions: Array<{
     missionId: string;
+    slug: string;
+    title: string;
     status: MissionProgressStatus;
+    accessible: boolean;
+    unlockRequirement: string | null;
     score: number;
+    scoreBreakdown: MissionScoreBreakdown;
     completedAt: string | null;
     investigation: InvestigationProgress;
     solvedPuzzleIds: string[];
+    totalPuzzlesCount: number;
   }>;
   achievements: Array<{
     code: string;
     missionId: string | null;
     unlockedAt: string;
   }>;
+  achievementCatalog: PlayerAchievementItem[];
 }
 
 function toUtcIso(value: string): string {
@@ -120,6 +139,7 @@ function buildInvestigationProgressForMission(
   };
 }
 
+
 export async function getPlayerProgressOverview(
   userId: string,
   filterMissionId?: string,
@@ -160,9 +180,10 @@ export async function getPlayerProgressOverview(
   }
 
   const progressMap = new Map(missionRows.map((r) => [r.missionId, r]));
+  const allPlatformMissions = getAllMissions();
   const missionsToInclude = filterMissionId
-    ? getAllMissions().filter((m) => m.id === filterMissionId)
-    : getAllMissions();
+    ? allPlatformMissions.filter((m) => m.id === filterMissionId)
+    : allPlatformMissions;
 
   const missions = missionsToInclude.map((mission) => {
     const access = isMissionAccessibleForPlayer(
@@ -172,17 +193,42 @@ export async function getPlayerProgressOverview(
       options
     );
     const row = progressMap.get(mission.id);
-    const solvedPuzzleIds = puzzleRows
-      .filter((p) => p.missionId === mission.id)
-      .map((p) => p.puzzleId);
+    const seenPuzzleIds = new Set<string>();
+    const missionPuzzleRows = puzzleRows.filter((p) => {
+      if (p.missionId !== mission.id || seenPuzzleIds.has(p.puzzleId)) {
+        return false;
+      }
+      seenPuzzleIds.add(p.puzzleId);
+      return true;
+    });
+    const solvedPuzzleIds = missionPuzzleRows.map((p) => p.puzzleId);
+    const puzzlePointsAwarded = missionPuzzleRows.reduce(
+      (sum, p) => sum + p.pointsAwarded,
+      0
+    );
+    const investigation = buildInvestigationProgressForMission(
+      mission.id,
+      clueRows
+    );
+    const scoreBreakdown = calculateMissionScoreBreakdown({
+      discoveredCluesCount: investigation.discoveredCount,
+      puzzlePointsAwarded,
+      completionRewarded: Boolean(row?.completionRewarded),
+    });
 
     return {
       missionId: mission.id,
+      slug: mission.slug,
+      title: mission.title,
       status: access.status,
-      score: row?.score ?? 0,
+      accessible: access.accessible,
+      unlockRequirement: access.unlockRequirement,
+      score: row?.score ?? scoreBreakdown.totalMissionScore,
+      scoreBreakdown,
       completedAt: row?.completedAt ? toUtcIso(row.completedAt) : null,
-      investigation: buildInvestigationProgressForMission(mission.id, clueRows),
+      investigation,
       solvedPuzzleIds,
+      totalPuzzlesCount: getServerPuzzlesByMission(mission.id).length,
     };
   });
 
@@ -190,22 +236,75 @@ export async function getPlayerProgressOverview(
   const completedMissionsCount = missionRows.filter(
     (r) => r.status === "completed"
   ).length;
+  const totalCluesCount = allPlatformMissions.reduce(
+    (sum, m) => sum + m.clues.length,
+    0
+  );
+  const totalPuzzlesCount = allPlatformMissions.reduce(
+    (sum, m) => sum + getServerPuzzlesByMission(m.id).length,
+    0
+  );
+  const uniqueValidCluesCount = allPlatformMissions.reduce(
+    (sum, m) => sum + buildInvestigationProgressForMission(m.id, clueRows).discoveredCount,
+    0
+  );
+  const uniqueSolvedPuzzlesCount = new Set(
+    puzzleRows
+      .filter((p) => allPlatformMissions.some((m) => m.id === p.missionId))
+      .map((p) => p.puzzleId)
+  ).size;
+
+  const totalUnits = totalCluesCount + totalPuzzlesCount;
+  const completedUnits = uniqueValidCluesCount + uniqueSolvedPuzzlesCount;
+  const overallCompletionPercentage =
+    totalUnits === 0
+      ? 0
+      : Math.min(100, Math.round((completedUnits / totalUnits) * 100));
+
+  const seenAchievements = new Set<string>();
+  const mappedAchievements: Array<{
+    code: string;
+    missionId: string | null;
+    unlockedAt: string;
+  }> = [];
+  for (const a of achievementRows) {
+    if (seenAchievements.has(a.achievementCode)) continue;
+    seenAchievements.add(a.achievementCode);
+    mappedAchievements.push({
+      code: a.achievementCode,
+      missionId: a.missionId,
+      unlockedAt: toUtcIso(a.unlockedAt),
+    });
+  }
+  const achievementCatalog =
+    buildPlayerAchievementCatalogView(mappedAchievements);
+
+  const activeMission =
+    allPlatformMissions.find((m) => {
+      const access = isMissionAccessibleForPlayer(m.id, userId, progressMap);
+      return access.accessible && access.status !== "completed";
+    }) ??
+    allPlatformMissions[allPlatformMissions.length - 1] ??
+    null;
 
   return {
     userId,
     totalScore,
+    currentMissionId: activeMission?.id ?? null,
     stats: {
-      discoveredCluesCount: clueRows.length,
+      discoveredCluesCount: uniqueValidCluesCount,
+      totalCluesCount,
       completedMissionsCount,
-      solvedPuzzlesCount: puzzleRows.length,
-      achievementsCount: achievementRows.length,
+      totalMissionsCount: allPlatformMissions.length,
+      solvedPuzzlesCount: uniqueSolvedPuzzlesCount,
+      totalPuzzlesCount,
+      achievementsCount: mappedAchievements.length,
+      totalAchievementsCount: achievementCatalog.length,
+      overallCompletionPercentage,
     },
     missions,
-    achievements: achievementRows.map((a) => ({
-      code: a.achievementCode,
-      missionId: a.missionId,
-      unlockedAt: toUtcIso(a.unlockedAt),
-    })),
+    achievements: mappedAchievements,
+    achievementCatalog,
   };
 }
 
@@ -226,6 +325,7 @@ export async function recordClueDiscoveryForPlayer(
     clue: DiscoveredClue;
     progress: InvestigationProgress;
     totalScore: number;
+    newlyUnlockedAchievements?: PlayerAchievementItem[];
   }>
 > {
   if (options?.isGuest) {
@@ -290,6 +390,7 @@ export async function recordClueDiscoveryForPlayer(
       let discoveryStatus: "newly_collected" | "already_discovered";
       let discoveredAt: string;
       let totalScore: number;
+      let newlyUnlockedAchievements: PlayerAchievementItem[] = [];
 
       if (insertedRows.length === 0) {
         discoveryStatus = "already_discovered";
@@ -336,6 +437,7 @@ export async function recordClueDiscoveryForPlayer(
           completionBonus: MISSION_COMPLETION_BONUS,
         });
         totalScore = recalculated.totalScore;
+        newlyUnlockedAchievements = recalculated.newlyUnlockedAchievements;
       }
 
       const missionClueRows = await tx
@@ -356,6 +458,7 @@ export async function recordClueDiscoveryForPlayer(
           mission.id,
           missionClueRows
         ),
+        newlyUnlockedAchievements,
       };
     });
 
@@ -379,6 +482,7 @@ export async function recordClueDiscoveryForPlayer(
         },
         progress: txResult.progress,
         totalScore: txResult.totalScore,
+        newlyUnlockedAchievements: txResult.newlyUnlockedAchievements,
       },
     };
   } catch (err) {
@@ -564,6 +668,8 @@ export async function completeMissionForPlayer(
     missionScore: number;
     totalScore: number;
     unlockedNextMissionId: string | null;
+    scoreBreakdown?: MissionScoreBreakdown;
+    newlyUnlockedAchievements?: PlayerAchievementItem[];
   }>
 > {
   if (options?.isGuest) {
@@ -600,6 +706,26 @@ export async function completeMissionForPlayer(
       const nowIso = new Date().toISOString();
 
       if (existingRow.status === "completed" && existingRow.completionRewarded) {
+        const [clueCountRow] = await tx
+          .select({ count: sql<number>`count(distinct ${discoveredClues.clueId})::integer` })
+          .from(discoveredClues)
+          .where(
+            and(
+              eq(discoveredClues.userId, userId),
+              eq(discoveredClues.missionId, mission.id)
+            )
+          );
+        const [puzzleSumRow] = await tx
+          .select({
+            points: sql<number>`coalesce(sum(${puzzleCompletions.pointsAwarded}), 0)::integer`,
+          })
+          .from(puzzleCompletions)
+          .where(
+            and(
+              eq(puzzleCompletions.userId, userId),
+              eq(puzzleCompletions.missionId, mission.id)
+            )
+          );
         return {
           missionId: mission.id,
           alreadyCompleted: true,
@@ -607,6 +733,12 @@ export async function completeMissionForPlayer(
           missionScore: existingRow.score,
           totalScore: profile.totalScore,
           unlockedNextMissionId: null,
+          scoreBreakdown: calculateMissionScoreBreakdown({
+            discoveredCluesCount: Number(clueCountRow?.count ?? 0),
+            puzzlePointsAwarded: Number(puzzleSumRow?.points ?? 0),
+            completionRewarded: true,
+          }),
+          newlyUnlockedAchievements: [],
         };
       }
 
@@ -707,6 +839,8 @@ export async function completeMissionForPlayer(
         missionScore: scores.missionScore,
         totalScore: scores.totalScore,
         unlockedNextMissionId,
+        scoreBreakdown: scores.scoreBreakdown,
+        newlyUnlockedAchievements: scores.newlyUnlockedAchievements,
       };
     });
 

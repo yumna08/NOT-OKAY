@@ -169,13 +169,12 @@ export function PuzzleWorkspace({
 
   async function handleSubmitPuzzle(
     puzzleId: string,
-    questionType: "single_choice" | "multi_select" | "text_match"
+    questionType: "single_choice" | "multi_select" | "text_match" | "match_pairs"
   ) {
     const chosen = answers[puzzleId];
-    if (
-      questionType === "multi_select" &&
-      (!Array.isArray(chosen) || chosen.length === 0)
-    ) {
+    const expectsArray =
+      questionType === "multi_select" || questionType === "match_pairs";
+    if (expectsArray && (!Array.isArray(chosen) || chosen.length === 0)) {
       setErrors((prev) => ({
         ...prev,
         [puzzleId]: "Select at least one option before submitting.",
@@ -183,7 +182,7 @@ export function PuzzleWorkspace({
       return;
     }
     if (
-      questionType !== "multi_select" &&
+      !expectsArray &&
       (typeof chosen !== "string" || chosen.trim().length === 0)
     ) {
       setErrors((prev) => ({

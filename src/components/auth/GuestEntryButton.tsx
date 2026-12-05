@@ -40,7 +40,7 @@ export function GuestEntryButton({
       const res = await fetch("/api/auth/guest", { method: "POST" });
       if (res.ok) {
         clearLocalGuestPreviewCookie();
-        router.push("/dashboard");
+        router.push("/cases");
         router.refresh();
         return;
       }

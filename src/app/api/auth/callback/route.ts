@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const nextPath = sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard");
+  const nextPath = sanitizeRedirectPath(url.searchParams.get("next"), "/cases");
 
   if (!code) {
     return NextResponse.redirect(

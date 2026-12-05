@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, CheckCircle2, Heart, MessageCircle, Search } from "lucide-react";
+import { ArrowLeft, Heart, MessageCircle } from "lucide-react";
 import type { SourceInvestigationSummary } from "@/features/echo/types/investigation.types";
 import type {
   SimulatedPost,
   SimulatedProfile,
 } from "@/features/echo/types/echo.types";
 import type { EchoClue } from "@/types/investigation";
+import { ClueIndicator } from "./ClueIndicator";
 import { CommentList } from "./CommentList";
 import { EchoAvatar } from "./EchoAvatar";
 import { formatCount, formatEchoTimestamp } from "./format";
@@ -47,35 +48,25 @@ export function PostDetail({
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-700 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          className="inline-flex items-center gap-2 rounded-xl border border-[#EADCE7] bg-white px-3 py-1.5 text-xs font-medium text-[#5B3765] transition-colors hover:border-[#BA88AE] hover:bg-[#F7EDF3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>{backLabel}</span>
         </button>
 
         {post.investigatable && (
-          <span
+          <div
             data-echo-source-type="post"
             data-echo-source-id={post.id}
             data-echo-investigatable="true"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${
-              investigationSummary?.allCollected
-                ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-200"
-                : "border-violet-500/35 bg-violet-500/15 text-violet-200"
-            }`}
           >
-            {investigationSummary?.allCollected ? (
-              <>
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Clue Collected</span>
-              </>
-            ) : (
-              <>
-                <Search className="h-3.5 w-3.5" />
-                <span>Inspectable Post</span>
-              </>
-            )}
-          </span>
+            <ClueIndicator
+              investigatable={post.investigatable}
+              collectedCount={investigationSummary?.collectedCount ?? 0}
+              totalCount={investigationSummary?.totalSourceClues ?? 0}
+              variantLabel="Post"
+            />
+          </div>
         )}
       </div>
 
@@ -83,14 +74,14 @@ export function PostDetail({
         data-echo-source-type="post"
         data-echo-source-id={post.id}
         data-echo-investigatable={String(post.investigatable)}
-        className="rounded-2xl border border-slate-800/90 bg-slate-900/80 p-5 sm:p-6"
+        className="rounded-2xl border border-[#EADCE7] bg-white p-5 shadow-xs sm:p-6"
       >
         <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => author && onOpenProfile(author.id)}
             disabled={!author}
-            className="flex min-w-0 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+            className="flex min-w-0 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
           >
             <EchoAvatar
               src={author?.avatar ?? "/images/echo/avatar-blue.svg"}
@@ -101,11 +92,11 @@ export function PostDetail({
             <div className="min-w-0">
               <h2
                 id="post-detail-heading"
-                className="truncate text-base font-semibold text-white hover:text-violet-300"
+                className="truncate text-base font-semibold text-[#38263D] hover:text-[#5B3765]"
               >
                 {author?.displayName ?? "Unknown Account"}
               </h2>
-              <p className="truncate text-xs text-slate-400">
+              <p className="truncate text-xs text-[#817382]">
                 @{author?.username ?? post.authorId}
               </p>
             </div>
@@ -115,19 +106,19 @@ export function PostDetail({
             <button
               type="button"
               onClick={() => onOpenProfile(author.id)}
-              className="shrink-0 rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-violet-500/40 hover:text-violet-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              className="shrink-0 rounded-xl border border-[#D6A8C4] bg-[#F7EDF3] px-3 py-1.5 text-xs font-medium text-[#5B3765] hover:bg-[#F3CCDE] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#5B3765]"
             >
               View Profile
             </button>
           )}
         </div>
 
-        <p className="mt-4 text-base leading-relaxed text-slate-100">
+        <p className="mt-4 text-base leading-relaxed text-[#38263D]">
           {post.content}
         </p>
 
         {post.image && (
-          <div className="mt-4 overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
+          <div className="mt-4 overflow-hidden rounded-xl border border-[#EADCE7] bg-[#FBF7FA]">
             {/* Local fictional post asset from /public/images/echo/ */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -138,17 +129,17 @@ export function PostDetail({
           </div>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-slate-800/80 py-3 text-xs text-slate-400">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-[#EADCE7] py-3 text-xs text-[#817382]">
           <time dateTime={post.timestamp}>
             Published {formatEchoTimestamp(post.timestamp)}
           </time>
-          <div className="flex items-center gap-4 text-slate-300">
+          <div className="flex items-center gap-4 text-[#38263D]">
             <span className="inline-flex items-center gap-1.5">
-              <Heart className="h-4 w-4 text-rose-400/80" />
+              <Heart className="h-4 w-4 text-rose-500" />
               <span>{formatCount(post.likesCount)} reactions</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <MessageCircle className="h-4 w-4 text-blue-400/80" />
+              <MessageCircle className="h-4 w-4 text-[#9E6899]" />
               <span>{post.comments.length} comments</span>
             </span>
           </div>
@@ -170,7 +161,7 @@ export function PostDetail({
           )}
 
         <div className="mt-5 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-200">
+          <h3 className="text-sm font-semibold text-[#5B3765]">
             Comments ({post.comments.length})
           </h3>
           <CommentList

@@ -95,7 +95,7 @@ export function EchoSidebar({
                 Not Okay
               </p>
               <p className="text-[11px] font-medium uppercase tracking-wider text-[#F3CCDE]/85">
-                Simulation Sandbox
+                EchoSpace
               </p>
             </div>
           </div>
@@ -155,20 +155,12 @@ export function EchoSidebar({
         </nav>
       </div>
 
-      <div className="space-y-3 border-t border-slate-800/90 pt-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-xs text-slate-400">
-          <p className="font-medium text-slate-200">Fictional Sandbox</p>
-          <p className="mt-1 leading-relaxed">
-            All profiles, posts, and messages are simulated for digital safety
-            learning.
-          </p>
-        </div>
-
+      <div className="border-t border-[#63476A]/55 pt-4">
         <Link
           href="/cases"
-          className="flex w-full items-center gap-3 rounded-xl border border-slate-800 px-3 py-2.5 text-sm font-medium text-slate-300 transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+          className="flex w-full items-center gap-3 rounded-lg border border-[#63476A] bg-[#211629] px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[#F3CCDE] transition-colors hover:border-[#BA88AE] hover:bg-[#2D1D35] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F3CCDE]"
         >
-          <LogOut className="h-4 w-4 text-slate-400" />
+          <LogOut className="h-4 w-4 text-[#BA88AE]" />
           <span>Exit to Missions</span>
         </Link>
       </div>
@@ -177,7 +169,7 @@ export function EchoSidebar({
 
   return (
     <>
-      <aside className="hidden w-64 shrink-0 border-r border-slate-800/80 bg-slate-950/90 lg:block">
+      <aside className="hidden w-64 shrink-0 border-r border-[#63476A]/65 bg-[#160F1D]/95 lg:block">
         <div className="sticky top-0 h-screen overflow-y-auto">
           {navContent}
         </div>
@@ -191,10 +183,10 @@ export function EchoSidebar({
           aria-label="Not Okay navigation drawer"
         >
           <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs"
+            className="fixed inset-0 bg-[#160F1D]/85 backdrop-blur-xs"
             onClick={onCloseMobile}
           />
-          <aside className="relative z-10 h-full w-72 max-w-[85vw] border-r border-slate-800 bg-slate-950 shadow-2xl">
+          <aside className="relative z-10 h-full w-72 max-w-[85vw] border-r border-[#63476A] bg-[#160F1D] shadow-2xl">
             {navContent}
           </aside>
         </div>

@@ -22,6 +22,7 @@ import {
 } from "../lib/scoring/puzzle-registry";
 import {
   calculatePuzzlePoints,
+  calculatePuzzleScoreBreakdown,
   CLUE_DISCOVERY_POINTS,
   MISSION_COMPLETION_BONUS,
 } from "../lib/scoring/scoring.service";
@@ -42,6 +43,34 @@ export interface PublicPuzzleWithStatus {
   alreadySolved: boolean;
   attemptCount: number;
   usedHintIndices: number[];
+  revealedHints: Record<number, string>;
+  missingClueIds: string[];
+  missingPrerequisitePuzzleIds: string[];
+  explanation?: string;
+}
+
+async function getMissingPrerequisitePuzzlesNeon(
+  def: ServerPuzzleDefinition,
+  userId: string,
+  dbOrTx: Pick<AppDatabase, "select">
+): Promise<string[]> {
+  if (def.prerequisitePuzzleIds.length === 0) {
+    return [];
+  }
+
+  const completedRows = await dbOrTx
+    .select({ puzzleId: puzzleCompletions.puzzleId })
+    .from(puzzleCompletions)
+    .where(
+      and(
+        eq(puzzleCompletions.userId, userId),
+        eq(puzzleCompletions.missionId, def.missionId),
+        inArray(puzzleCompletions.puzzleId, def.prerequisitePuzzleIds)
+      )
+    );
+
+  const completedSet = new Set(completedRows.map((r) => r.puzzleId));
+  return def.prerequisitePuzzleIds.filter((pid) => !completedSet.has(pid));
 }
 
 async function ensureRegisteredNonGuestPlayer(
@@ -210,6 +239,59 @@ function validateAndNormalizePuzzleAnswer(
     return { ok: true, data: normalizedList };
   }
 
+  if (def.questionType === "match_pairs") {
+    if (!Array.isArray(answer) || answer.length === 0) {
+      return {
+        ok: false,
+        code: "INVALID_ANSWER_FORMAT",
+        message: "Match-pairs puzzles require matched situation-action pairs.",
+        status: 400,
+      };
+    }
+
+    const validSituationIds = new Set(
+      (def.matchItems ?? []).map((item) => item.id)
+    );
+    const normalizedPairs: string[] = [];
+    const seenSituations = new Set<string>();
+
+    for (const item of answer) {
+      if (typeof item !== "string") {
+        return {
+          ok: false,
+          code: "INVALID_ANSWER_FORMAT",
+          message: "All match pairs must be formatted strings.",
+          status: 400,
+        };
+      }
+      const sep = item.indexOf("::");
+      if (sep <= 0) {
+        return {
+          ok: false,
+          code: "INVALID_ANSWER_FORMAT",
+          message: "Each match entry must pair a situation and action.",
+          status: 400,
+        };
+      }
+      const sitId = item.slice(0, sep).trim();
+      const actId = item.slice(sep + 2).trim();
+      if (!validSituationIds.has(sitId) || !validOptionIds.has(actId.toLowerCase())) {
+        return {
+          ok: false,
+          code: "INVALID_OPTION",
+          message: `Match pair "${item}" contains an invalid situation or action.`,
+          status: 400,
+        };
+      }
+      if (!seenSituations.has(sitId)) {
+        seenSituations.add(sitId);
+        normalizedPairs.push(`${sitId}::${actId}`);
+      }
+    }
+
+    return { ok: true, data: normalizedPairs };
+  }
+
   if (typeof answer !== "string" || answer.trim().length === 0) {
     return {
       ok: false,
@@ -260,44 +342,62 @@ export async function getPublicPuzzleForPlayer(
   if (!clueCheck.ok) return clueCheck;
 
   try {
-    const [completions, attempts, hints] = await Promise.all([
-      db
-        .select({ id: puzzleCompletions.id })
-        .from(puzzleCompletions)
-        .where(
-          and(
-            eq(puzzleCompletions.userId, userId),
-            eq(puzzleCompletions.puzzleId, def.id)
+    const [completions, attempts, hints, missingPrerequisitePuzzleIds] =
+      await Promise.all([
+        db
+          .select({ id: puzzleCompletions.id })
+          .from(puzzleCompletions)
+          .where(
+            and(
+              eq(puzzleCompletions.userId, userId),
+              eq(puzzleCompletions.puzzleId, def.id)
+            )
           )
-        )
-        .limit(1),
-      db
-        .select({ id: puzzleAttempts.id })
-        .from(puzzleAttempts)
-        .where(
-          and(
-            eq(puzzleAttempts.userId, userId),
-            eq(puzzleAttempts.puzzleId, def.id)
-          )
-        ),
-      db
-        .select({ hintIndex: puzzleHintUsages.hintIndex })
-        .from(puzzleHintUsages)
-        .where(
-          and(
-            eq(puzzleHintUsages.userId, userId),
-            eq(puzzleHintUsages.puzzleId, def.id)
-          )
-        ),
-    ]);
+          .limit(1),
+        db
+          .select({ id: puzzleAttempts.id })
+          .from(puzzleAttempts)
+          .where(
+            and(
+              eq(puzzleAttempts.userId, userId),
+              eq(puzzleAttempts.puzzleId, def.id)
+            )
+          ),
+        db
+          .select({ hintIndex: puzzleHintUsages.hintIndex })
+          .from(puzzleHintUsages)
+          .where(
+            and(
+              eq(puzzleHintUsages.userId, userId),
+              eq(puzzleHintUsages.puzzleId, def.id)
+            )
+          ),
+        getMissingPrerequisitePuzzlesNeon(def, userId, db),
+      ]);
+
+    const usedHintIndices = hints
+      .map((h) => h.hintIndex)
+      .sort((a, b) => a - b);
+    const revealedHints: Record<number, string> = {};
+    for (const idx of usedHintIndices) {
+      const hintText = def.hints[idx];
+      if (typeof hintText === "string") {
+        revealedHints[idx] = hintText;
+      }
+    }
+    const solved = completions.length > 0;
 
     return {
       ok: true,
       data: {
         puzzle: toPublicPuzzle(def),
-        alreadySolved: completions.length > 0,
+        alreadySolved: solved,
         attemptCount: attempts.length,
-        usedHintIndices: hints.map((h) => h.hintIndex).sort((a, b) => a - b),
+        usedHintIndices,
+        revealedHints,
+        missingClueIds: [],
+        missingPrerequisitePuzzleIds,
+        ...(solved ? { explanation: def.educationalExplanation } : {}),
       },
     };
   } catch (err) {
@@ -359,7 +459,7 @@ export async function submitPuzzleAnswerForPlayer(
 
   try {
     const txResult = await db.transaction(async (tx) => {
-      const profile = await assertTrustedPlayerMutationTx(tx, userId);
+      await assertTrustedPlayerMutationTx(tx, userId);
       await assertMissionAvailableTx(tx, userId, def.missionId);
 
       const [existingCompletion] = await tx
@@ -384,15 +484,42 @@ export async function submitPuzzleAnswerForPlayer(
             )
           );
 
+        const scores = await recalculatePlayerScoresAndAchievementsTx(tx, {
+          userId,
+          missionId: def.missionId,
+          totalMissionClues,
+          cluePoints: CLUE_DISCOVERY_POINTS,
+          completionBonus: MISSION_COMPLETION_BONUS,
+        });
+
         return {
-          alreadySolved: true,
+          alreadySolved: true as const,
           pointsAwarded: 0,
-          totalScore: profile.totalScore,
+          hintsUsedCount: 0,
+          missionScore: scores.missionScore,
+          totalScore: scores.totalScore,
+          newlyUnlockedAchievements: [] as Awaited<
+            ReturnType<typeof recalculatePlayerScoresAndAchievementsTx>
+          >["newlyUnlockedAchievements"],
           attemptCount: Number(attemptCountRow?.count ?? 0),
         };
       }
 
+      const missingPrereqs = await getMissingPrerequisitePuzzlesNeon(
+        def,
+        userId,
+        tx
+      );
+      if (missingPrereqs.length > 0) {
+        throw new DomainMutationError(
+          "PREREQUISITE_PUZZLES_INCOMPLETE",
+          "Complete previous puzzle stages before submitting this lock.",
+          409
+        );
+      }
+
       let pointsAwarded = 0;
+      let hintsCount = 0;
       if (evaluation.isCorrect) {
         const [hintsCountRow] = await tx
           .select({ count: sql<number>`count(*)::integer` })
@@ -403,15 +530,20 @@ export async function submitPuzzleAnswerForPlayer(
               eq(puzzleHintUsages.puzzleId, def.id)
             )
           );
-        const hintsCount = Number(hintsCountRow?.count ?? 0);
+        hintsCount = Number(hintsCountRow?.count ?? 0);
         pointsAwarded = calculatePuzzlePoints(def.maxPoints, hintsCount);
 
-        await tx.insert(puzzleCompletions).values({
-          userId,
-          missionId: def.missionId,
-          puzzleId: def.id,
-          pointsAwarded,
-        });
+        await tx
+          .insert(puzzleCompletions)
+          .values({
+            userId,
+            missionId: def.missionId,
+            puzzleId: def.id,
+            pointsAwarded,
+          })
+          .onConflictDoNothing({
+            target: [puzzleCompletions.userId, puzzleCompletions.puzzleId],
+          });
       }
 
       await tx.insert(puzzleAttempts).values({
@@ -442,9 +574,12 @@ export async function submitPuzzleAnswerForPlayer(
       });
 
       return {
-        alreadySolved: false,
+        alreadySolved: false as const,
         pointsAwarded,
+        hintsUsedCount: hintsCount,
+        missionScore: scores.missionScore,
         totalScore: scores.totalScore,
+        newlyUnlockedAchievements: scores.newlyUnlockedAchievements,
         attemptCount: Number(attemptCountRow?.count ?? 0),
       };
     });
@@ -459,7 +594,16 @@ export async function submitPuzzleAnswerForPlayer(
           alreadySolved: true,
           pointsAwarded: 0,
           totalScore: txResult.totalScore,
+          missionScore: txResult.missionScore,
+          scoreBreakdown: calculatePuzzleScoreBreakdown({
+            maxPoints: def.maxPoints,
+            hintsUsedCount: 0,
+            isCorrect: true,
+            alreadySolved: true,
+          }),
+          newlyUnlockedAchievements: [],
           feedback: "Puzzle already solved; points are only awarded once.",
+          explanation: def.educationalExplanation,
           attemptCount: txResult.attemptCount,
         },
       };
@@ -474,7 +618,18 @@ export async function submitPuzzleAnswerForPlayer(
         alreadySolved: false,
         pointsAwarded: txResult.pointsAwarded,
         totalScore: txResult.totalScore,
+        missionScore: txResult.missionScore,
+        scoreBreakdown: calculatePuzzleScoreBreakdown({
+          maxPoints: def.maxPoints,
+          hintsUsedCount: txResult.hintsUsedCount,
+          isCorrect: evaluation.isCorrect,
+          alreadySolved: false,
+        }),
+        newlyUnlockedAchievements: txResult.newlyUnlockedAchievements,
         feedback: evaluation.feedback,
+        ...(evaluation.isCorrect
+          ? { explanation: def.educationalExplanation }
+          : {}),
         attemptCount: txResult.attemptCount,
       },
     };

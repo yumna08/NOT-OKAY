@@ -1,5 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
-import { evaluateAchievementsForMission } from "../scoring/scoring.service";
+import type {
+  MissionScoreBreakdown,
+  PlayerAchievementItem,
+} from "../../types/progression";
+import { getAchievementDefinition } from "../scoring/achievements";
+import {
+  calculateMissionScoreBreakdown,
+  evaluateAchievementsForMission,
+} from "../scoring/scoring.service";
 import { classifyDatabaseError, type AppDatabase } from "./index";
 import { isValidUuid } from "./profile-repository";
 import {
@@ -140,12 +148,17 @@ export async function recalculatePlayerScoresAndAchievementsTx(
     userId: string;
     missionId: string;
     totalMissionClues: number;
-    cluePoints: number;
-    completionBonus: number;
+    cluePoints?: number;
+    completionBonus?: number;
   }
-): Promise<{ missionScore: number; totalScore: number }> {
+): Promise<{
+  missionScore: number;
+  totalScore: number;
+  scoreBreakdown: MissionScoreBreakdown;
+  newlyUnlockedAchievements: PlayerAchievementItem[];
+}> {
   const [clueCountRow] = await tx
-    .select({ count: sql<number>`count(*)::integer` })
+    .select({ count: sql<number>`count(distinct ${discoveredClues.clueId})::integer` })
     .from(discoveredClues)
     .where(
       and(
@@ -166,6 +179,13 @@ export async function recalculatePlayerScoresAndAchievementsTx(
       )
     );
 
+  const [totalSolvedRow] = await tx
+    .select({
+      count: sql<number>`count(distinct ${puzzleCompletions.puzzleId})::integer`,
+    })
+    .from(puzzleCompletions)
+    .where(eq(puzzleCompletions.userId, params.userId));
+
   const [missionProgress] = await tx
     .select({
       status: playerMissionProgress.status,
@@ -182,18 +202,36 @@ export async function recalculatePlayerScoresAndAchievementsTx(
 
   const clueCount = Math.max(0, Number(clueCountRow?.count ?? 0));
   const puzzlePoints = Math.max(0, Number(puzzleSumRow?.points ?? 0));
+  const totalSolvedPuzzlesCount = Math.max(0, Number(totalSolvedRow?.count ?? 0));
   const completionRewarded = Boolean(missionProgress?.completionRewarded);
-  const missionScore =
-    clueCount * params.cluePoints +
-    puzzlePoints +
-    (completionRewarded ? params.completionBonus : 0);
+  const nowIso = new Date().toISOString();
+
+  const scoreBreakdown: MissionScoreBreakdown =
+    params.cluePoints !== undefined || params.completionBonus !== undefined
+      ? (() => {
+          const cluePointsVal = clueCount * (params.cluePoints ?? 25);
+          const bonusVal = completionRewarded ? (params.completionBonus ?? 100) : 0;
+          return {
+            cluePoints: cluePointsVal,
+            puzzlePoints,
+            completionBonus: bonusVal,
+            totalMissionScore: cluePointsVal + puzzlePoints + bonusVal,
+          };
+        })()
+      : calculateMissionScoreBreakdown({
+          discoveredCluesCount: clueCount,
+          puzzlePointsAwarded: puzzlePoints,
+          completionRewarded,
+        });
+
+  const missionScore = scoreBreakdown.totalMissionScore;
 
   if (missionProgress) {
     await tx
       .update(playerMissionProgress)
       .set({
         score: missionScore,
-        updatedAt: new Date().toISOString(),
+        updatedAt: nowIso,
       })
       .where(
         and(
@@ -220,16 +258,34 @@ export async function recalculatePlayerScoresAndAchievementsTx(
     totalMissionClues: params.totalMissionClues,
     missionCompleted: missionProgress?.status === "completed",
     completedMissionsCount,
+    solvedPuzzlesCount: totalSolvedPuzzlesCount,
   });
 
-  if (earnedCodes.length > 0) {
-    await tx
+  const existingAchRows = await tx
+    .select({ code: playerAchievements.achievementCode })
+    .from(playerAchievements)
+    .where(eq(playerAchievements.userId, params.userId));
+  const existingAchCodes = new Set(existingAchRows.map((a) => a.code));
+
+  const newlyUnlockedCodes = earnedCodes.filter(
+    (code) => !existingAchCodes.has(code)
+  );
+  const newlyUnlockedAchievements: PlayerAchievementItem[] = [];
+
+  if (newlyUnlockedCodes.length > 0) {
+    const insertedAchRows = await tx
       .insert(playerAchievements)
       .values(
-        earnedCodes.map((code) => ({
+        newlyUnlockedCodes.map((code) => ({
           userId: params.userId,
           achievementCode: code,
-          missionId: code === "ctrl_her_graduate" ? null : params.missionId,
+          missionId:
+            code === "ctrl_her_graduate" ||
+            code === "first_clue_found" ||
+            code === "first_puzzle_solved"
+              ? null
+              : params.missionId,
+          unlockedAt: nowIso,
         }))
       )
       .onConflictDoNothing({
@@ -237,7 +293,25 @@ export async function recalculatePlayerScoresAndAchievementsTx(
           playerAchievements.userId,
           playerAchievements.achievementCode,
         ],
+      })
+      .returning({
+        code: playerAchievements.achievementCode,
+        unlockedAt: playerAchievements.unlockedAt,
       });
+
+    for (const row of insertedAchRows) {
+      const def = getAchievementDefinition(row.code);
+      if (def) {
+        const parsed = Date.parse(row.unlockedAt);
+        newlyUnlockedAchievements.push({
+          ...def,
+          unlocked: true,
+          unlockedAt: Number.isNaN(parsed)
+            ? nowIso
+            : new Date(parsed).toISOString(),
+        });
+      }
+    }
   }
 
   const [totalScoreRow] = await tx
@@ -253,9 +327,14 @@ export async function recalculatePlayerScoresAndAchievementsTx(
     .update(playerProfiles)
     .set({
       totalScore,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
     })
     .where(eq(playerProfiles.id, params.userId));
 
-  return { missionScore, totalScore };
+  return {
+    missionScore,
+    totalScore,
+    scoreBreakdown,
+    newlyUnlockedAchievements,
+  };
 }

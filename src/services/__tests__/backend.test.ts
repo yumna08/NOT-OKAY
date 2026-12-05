@@ -397,6 +397,59 @@ describe("Neon-backed mission access, clues, puzzles & player isolation", () => 
       assert.equal(repeat.data.pointsAwarded, 0);
     }
 
+    // Cannot complete mission before solving all remaining stages (02, 03, 04)
+    const partialComplete = await completeMissionForPlayer(
+      userA,
+      "mission-01",
+      { isGuest: false },
+      db
+    );
+    assert.equal(partialComplete.ok, false);
+    if (!partialComplete.ok) assert.equal(partialComplete.code, "PUZZLES_INCOMPLETE");
+
+    // Solve stages 02 (multiple_choice), 03 (match_the_action), 04 (unlock_room)
+    const p2 = await submitPuzzleAnswerForPlayer(
+      "mission-01-puzzle-02",
+      userA,
+      "opt-offplatform-email",
+      { isGuest: false },
+      db
+    );
+    assert.equal(p2.ok, true);
+    if (p2.ok) assert.equal(p2.data.isCorrect, true);
+
+    const p3 = await submitPuzzleAnswerForPlayer(
+      "mission-01-puzzle-03",
+      userA,
+      [
+        "m1-sit-1::m1-act-report",
+        "m1-sit-2::m1-act-refuse",
+        "m1-sit-3::m1-act-verify",
+        "m1-sit-4::m1-act-warn",
+      ],
+      { isGuest: false },
+      db
+    );
+    assert.equal(p3.ok, true);
+    if (p3.ok) assert.equal(p3.data.isCorrect, true);
+
+    const p4 = await submitPuzzleAnswerForPlayer(
+      "mission-01-puzzle-04",
+      userA,
+      "opt-lock-protocol",
+      { isGuest: false },
+      db
+    );
+    assert.equal(p4.ok, true);
+    if (p4.ok) assert.equal(p4.data.isCorrect, true);
+
+    const def2 = getServerPuzzleDefinition("mission-01-puzzle-02")!;
+    const def3 = getServerPuzzleDefinition("mission-01-puzzle-03")!;
+    const def4 = getServerPuzzleDefinition("mission-01-puzzle-04")!;
+    const totalMission01PuzzlePts =
+      expectedPuzzlePts + def2.maxPoints + def3.maxPoints + def4.maxPoints;
+
+    // Complete mission-01 -> awards bonus once & unlocks mission-02
     const completed = await completeMissionForPlayer(
       userA,
       "mission-01",
@@ -410,7 +463,9 @@ describe("Neon-backed mission access, clues, puzzles & player isolation", () => 
       assert.equal(completed.data.unlockedNextMissionId, "mission-02");
       assert.equal(
         completed.data.totalScore,
-        4 * CLUE_DISCOVERY_POINTS + expectedPuzzlePts + MISSION_COMPLETION_BONUS
+        4 * CLUE_DISCOVERY_POINTS +
+          totalMission01PuzzlePts +
+          MISSION_COMPLETION_BONUS
       );
     }
 
